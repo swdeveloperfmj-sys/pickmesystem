@@ -13,7 +13,7 @@ import { queueTransportSms } from "./sms.js";
 const fail = (status, message) => { const error = new Error(message); error.status = status; throw error; };
 const id = z.string().regex(/^[a-f\d]{24}$/i, "Invalid record ID");
 const text = z.string().trim().min(2).max(500);
-const contact = z.string().trim().max(30).regex(/^\+?[\d\s().-]+$/).refine((value) => { const count = value.replace(/\D/g, "").length; return count >= 7 && count <= 15; });
+const contact = z.string().regex(/^\d{7,15}$/, "Contact number must contain 7 to 15 digits");
 const requestInput = z.object({
   service: z.enum(["RIDE", "FLASH"]),
   requesterDesignation: z.string().trim().max(100).default(""), requesterContact: contact, departmentId: id,
