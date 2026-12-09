@@ -12,6 +12,8 @@ const userSchema = new Schema(
     employeeCategory: { type: String, enum: ["EXECUTIVE_OR_BELOW", "MANAGER"], default: "EXECUTIVE_OR_BELOW" },
     sopAcknowledgedAt: { type: Date, default: null },
     passwordHash: { type: String, required: true, select: false },
+    passwordSetupTokenHash: { type: String, select: false },
+    passwordSetupExpiresAt: { type: Date, select: false },
     department: { type: Schema.Types.ObjectId, ref: "Department", default: null, index: true },
     departments: [{ type: Schema.Types.ObjectId, ref: "Department" }],
     company: { type: Schema.Types.ObjectId, ref: "Company", default: null, index: true },

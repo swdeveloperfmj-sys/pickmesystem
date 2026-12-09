@@ -3,7 +3,7 @@ import mongoose from "mongoose";
 import { rateLimit } from "express-rate-limit";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { User, Department, TransportRequest } from "./models.js";
 import { sopConfig, transportPermissions, canRequest, canApprove, canBook, eligibleVehicles } from "./sop.js";
@@ -13,7 +13,7 @@ import { queueTransportSms } from "./sms.js";
 const fail = (status, message) => { const error = new Error(message); error.status = status; throw error; };
 const id = z.string().regex(/^[a-f\d]{24}$/i, "Invalid record ID");
 const text = z.string().trim().min(2).max(500);
-const contact = z.string().trim().max(30).regex(/^\+?[\d\s().-]+$/).refine((value) => { const count = value.replace(/\D/g, "").length; return count >= 7 && count <= 15; });
+const contact = z.string().regex(/^\d{7,15}$/, "Contact number must contain 7 to 15 digits");
 const requestInput = z.object({
   service: z.enum(["RIDE", "FLASH"]),
   requesterDesignation: z.string().trim().max(100).default(""), requesterContact: contact, departmentId: id,
@@ -57,10 +57,34 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
   const cookieSameSite =
     config.NODE_ENV === "production" ? "none" : "strict";
   const dummyHash = bcrypt.hashSync(randomUUID(), 12);
+  const passwordSetupLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10 });
+  const passwordSetupInput = z.object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+    password: z.string().min(12).refine((value) => Buffer.byteLength(value, "utf8") <= 72,
+      "Password must fit within 72 UTF-8 bytes"),
+  }).strict();
+  app.post("/api/transport/auth/set-password", passwordSetupLimiter, async (req, res) => {
+    const { token, password } = passwordSetupInput.parse(req.body);
+    const tokenHash = createHmac("sha256", config.JWT_SECRET)
+      .update(`ctms-password-setup:${token}`)
+      .digest("hex");
+    const user = await User.findOneAndUpdate({
+      passwordSetupTokenHash: tokenHash,
+      passwordSetupExpiresAt: { $gt: new Date() },
+    }, {
+      $set: { passwordHash: await bcrypt.hash(password, 12) },
+      $unset: { passwordSetupTokenHash: 1, passwordSetupExpiresAt: 1 },
+    }, { returnDocument: "after" });
+    if (!user) fail(400, "This password setup link is invalid or expired. Ask your administrator to send a new one.");
+    res.json({ message: "Password set. You can now sign in." });
+  });
   app.post("/api/transport/auth/login", rateLimit({ windowMs: 15 * 60000, limit: 10 }), async (req, res) => {
     const body = z.object({ username: z.string().trim().toLowerCase().min(1).max(40), password: z.string().min(1).max(200) }).strict().parse(req.body);
-    const user = await User.findOne({ username: body.username }).select("+passwordHash");
+    const user = await User.findOne({ username: body.username }).select("+passwordHash +passwordSetupTokenHash");
     const valid = await bcrypt.compare(body.password, user?.passwordHash || dummyHash);
+    if (valid && user?.passwordSetupTokenHash) {
+      fail(403, "Set your password using the link sent to your phone before signing in.");
+    }
     if (!valid || !active(user) || user.role === "SUPER_ADMIN") fail(401, "Invalid credentials or account unavailable.");
     const token = jwt.sign({ role: user.role }, config.JWT_SECRET, { subject: user.id, expiresIn: config.JWT_EXPIRES_IN, issuer: "ctms", audience: "ctms-staff", algorithm: "HS256" });
     const { exp } = jwt.decode(token);

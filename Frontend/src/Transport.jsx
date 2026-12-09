@@ -10,6 +10,7 @@ import StaffSettings from "./StaffSettings";
 const label = (value) => value?.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
 const localDate = (value) => { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const displayDate = (value) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+const digitsOnly = (value) => String(value || "").replace(/\D/g, "").slice(0, 15);
 const blank = { service: "RIDE", pickupAt: "", pickup: "", stopover: "", destination: "", vehicle: "THREE_WHEELER", deliveryRoute: "OTHER", purpose: "", passengerCount: 1, receiverName: "", receiverContact: "", itemDetails: "", groupCarEligible: false };
 const reviewsRequest = (record, user) => [record.approver, ...(record.approvers || [])].filter(Boolean).map(String).includes(String(user?.id));
 const bookingSections = [
@@ -139,12 +140,15 @@ export function StaffWorkspace({ ThemeToggle, Brand }) {
 }
 
 function RequestForm({ user, approvers, departments, record, onClose, onSaved }) {
-  const [form, setForm] = useState(() => ({ ...blank, requesterContact: record?.requesterDetails.contact || user.contact || "", departmentId: user.departmentId || "",
-    ...(record ? { ...record, pickupAt: localDate(record.pickupAt) } : {}) }));
+  const [form, setForm] = useState(() => {
+    const initial = { ...blank, requesterContact: record?.requesterDetails.contact || user.contact || "", departmentId: user.departmentId || "",
+      ...(record ? { ...record, pickupAt: localDate(record.pickupAt) } : {}) };
+    return { ...initial, requesterContact: digitsOnly(initial.requesterContact), receiverContact: digitsOnly(initial.receiverContact) };
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const autoApprove = Boolean(user.permissions?.approve);
-  function change(event) { const { name, value, type, checked } = event.target; setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : value })); }
+  function change(event) { const { name, value, type, checked } = event.target; setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : ["requesterContact", "receiverContact"].includes(name) ? digitsOnly(value) : value })); }
   async function submit(event) {
     event.preventDefault();
     setBusy(true); setError("");
@@ -163,7 +167,7 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
       <fieldset disabled={busy} className="transport-fields">
         <h3><span>01</span>Requester details</h3>
         <div className="field-row"><label>Requester name<input value={user.fullName} readOnly /></label><label>Designation<input value={user.designation || "No designation assigned"} readOnly /></label></div>
-        <label>Requester contact<input type="tel" name="requesterContact" value={form.requesterContact} onChange={change} required maxLength={30} /></label>
+        <label>Requester contact<input type="tel" inputMode="numeric" pattern="[0-9]{7,15}" name="requesterContact" value={form.requesterContact} onChange={change} required maxLength={15} /></label>
         <label>Department<input value={user.department || "No department assigned"} readOnly required={!!user.departmentId} /></label>
         <h3><span>02</span>Journey &amp; approval</h3>
         <div className="select-field"><label htmlFor="trip-service">Service</label><select id="trip-service" name="service" value={form.service} onChange={change}><option value="RIDE">PickMe Ride (passengers)</option><option value="FLASH">PickMe Flash (items/samples)</option></select></div>
@@ -171,7 +175,7 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
         <div className="select-field"><label htmlFor="trip-vehicle">Vehicle</label><select id="trip-vehicle" name="vehicle" value={form.vehicle} onChange={change}><option value="MOTORBIKE">Motorbike</option><option value="THREE_WHEELER">Three-wheeler</option><option value="CAR">Car</option></select></div>
         <p className="muted">Inter-factory/customer deliveries: motorbike. Otherwise executives/below: three-wheeler; managers: car or three-wheeler. Three or more passengers may use a car with approval.</p>
         {form.service === "RIDE" && <><label>Number of passengers<input type="number" name="passengerCount" aria-label="Number of passengers" value={form.passengerCount ?? 1} onChange={(event) => setForm((current) => ({ ...current, passengerCount: event.target.value === "" ? "" : Number(event.target.value) }))} required min="1" max="10" step="1" aria-describedby="passenger-count-help" /><small id="passenger-count-help">Enter the total number of passengers, including you.</small></label>{form.vehicle === "CAR" && !["MANAGER", "ADMIN"].includes(user.role) && <label className="check-label"><input type="checkbox" name="groupCarEligible" checked={form.groupCarEligible} onChange={change} required />All {form.passengerCount} passengers are employees in the Executive category or below; at least three are travelling together. This car request requires approval.</label>}</>}
-        {form.service === "FLASH" && <><div className="select-field"><label htmlFor="delivery-route">Delivery route</label><select id="delivery-route" name="deliveryRoute" value={form.deliveryRoute} onChange={change}><option value="OTHER">Other official delivery</option><option value="BETWEEN_FACTORIES">Between factories</option><option value="CUSTOMER_DELIVERY">Customer delivery</option></select></div><div className="field-row"><label>Receiver name<input name="receiverName" value={form.receiverName} onChange={change} required minLength={2} maxLength={100} /></label><label>Receiver contact<input type="tel" name="receiverContact" value={form.receiverContact} onChange={change} required maxLength={30} /></label></div><label>Item or sample details<textarea name="itemDetails" value={form.itemDetails} onChange={change} required minLength={2} maxLength={500} /></label></>}
+        {form.service === "FLASH" && <><div className="select-field"><label htmlFor="delivery-route">Delivery route</label><select id="delivery-route" name="deliveryRoute" value={form.deliveryRoute} onChange={change}><option value="OTHER">Other official delivery</option><option value="BETWEEN_FACTORIES">Between factories</option><option value="CUSTOMER_DELIVERY">Customer delivery</option></select></div><div className="field-row"><label>Receiver name<input name="receiverName" value={form.receiverName} onChange={change} required minLength={2} maxLength={100} /></label><label>Receiver contact<input type="tel" inputMode="numeric" pattern="[0-9]{7,15}" name="receiverContact" value={form.receiverContact} onChange={change} required maxLength={15} /></label></div><label>Item or sample details<textarea name="itemDetails" value={form.itemDetails} onChange={change} required minLength={2} maxLength={500} /></label></>}
         <label>Pickup date and time<input type="datetime-local" name="pickupAt" value={form.pickupAt} min={localDate(Date.now() + 30 * 60000)} onChange={change} required /></label>
         <div className="field-row"><label>Pickup location<input name="pickup" value={form.pickup} onChange={change} required minLength={2} maxLength={500} /></label><label>Destination<input name="destination" value={form.destination} onChange={change} required minLength={2} maxLength={500} /></label></div>
         <label>Stopover (optional)<input name="stopover" value={form.stopover} onChange={change} maxLength={500} /></label>

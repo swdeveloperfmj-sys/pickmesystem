@@ -22,6 +22,7 @@ export default function Users({ refreshKey, onChanged }) {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [dialogError, setDialogError] = useState("");
+  const [invitationMessage, setInvitationMessage] = useState("");
   const editor = useRef(null);
   const deleteDialog = useRef(null);
 
@@ -74,7 +75,7 @@ export default function Users({ refreshKey, onChanged }) {
     return () => { active = false; clearInterval(id); };
   }, []);
 
-  function reset() { setEditing(null); setForm({ ...emptyForm, ...emptyAssignments }); setDialogError(""); }
+  function reset() { setEditing(null); setForm({ ...emptyForm, ...emptyAssignments }); setDialogError(""); setInvitationMessage(""); }
   function closeEditor() { if (!busy) { editor.current.close(); reset(); } }
   function create(approver = false, assistant = false) {
     setError("");
@@ -123,13 +124,24 @@ export default function Users({ refreshKey, onChanged }) {
     };
     if (editing && !body.password) delete body.password;
     try {
-      const { user } = await api(`/super-admin/users${editing ? `/${editing}` : ""}`, body, editing ? "PUT" : "POST");
+      const result = await api(`/super-admin/users${editing ? `/${editing}` : ""}`, body, editing ? "PUT" : "POST");
+      const { user, invitationSmsStatus } = result;
       // Optimistic local update — only the affected card re-renders, no page flicker
       setUsers((items) => [...items.filter((item) => item.id !== user.id), user].sort((a, b) => a.fullName.localeCompare(b.fullName)));
-      setMessage(editing ? "User updated." : "User created.");
+      setMessage(editing ? "User updated." : invitationSmsStatus === "ACCEPTED" ? "User created. The SMS provider accepted the password setup message." : invitationSmsStatus === "DISABLED" ? "User created. SMS is disabled, so no setup message was sent." : invitationSmsStatus === "INVALID_MOBILE" ? "User created. The mobile number is not valid for SMS delivery." : invitationSmsStatus === "FAILED" ? "User created, but the SMS provider rejected the setup message." : "User created, but SMS delivery is uncertain.");
       editor.current.close(); reset();
       // For creates, update dashboard stats count (user added)
       if (!editing) onChanged();
+    } catch (err) { setDialogError(err.message); }
+    finally { setBusy(false); }
+  }
+  async function resendPasswordSetup() {
+    if (!editing || busy) return;
+    setBusy(true); setInvitationMessage(""); setDialogError("");
+    try {
+      const { invitationSmsStatus } = await api(`/super-admin/users/${editing}/password-setup`, {}, "POST");
+      const statusMessage = invitationSmsStatus === "ACCEPTED" ? "The SMS provider accepted the password setup message." : invitationSmsStatus === "DISABLED" ? "SMS is disabled in the server settings." : invitationSmsStatus === "INVALID_MOBILE" ? "This mobile number cannot receive SMS. Check the number and try again." : invitationSmsStatus === "FAILED" ? "The SMS provider rejected the message." : "SMS delivery is uncertain. Check the SMS provider before retrying.";
+      setInvitationMessage(statusMessage);
     } catch (err) { setDialogError(err.message); }
     finally { setBusy(false); }
   }
@@ -164,7 +176,7 @@ export default function Users({ refreshKey, onChanged }) {
       sidebarAccess: user.sidebarAccess ?? defaultAccess(user.role),
     });
     setDeleting(null); setError(""); setMessage("");
-    setDialogError(""); editor.current.showModal();
+    setDialogError(""); setInvitationMessage(""); editor.current.showModal();
   }
   const approverUsers = users.filter((user) =>
     (user.sidebarAccess ?? defaultAccess(user.role)).includes("APPROVALS"),
@@ -223,10 +235,11 @@ export default function Users({ refreshKey, onChanged }) {
             <label htmlFor="user-contact">Contact number
               <input id="user-contact" name="contact" type="tel" autoComplete="tel" value={form.contact} onChange={change} required minLength={7} maxLength={30} placeholder="e.g. 077 123 4567" disabled={busy || loading} />
             </label>
-            <label htmlFor="user-password">{editing ? "New password (optional)" : "Password"}
+            <label htmlFor="user-password">{editing ? "New password (optional)" : "Initial password"}
               <input id="user-password" name="password" type="password" value={form.password} onChange={change} autoComplete="new-password" required={!editing} minLength={6} disabled={busy || loading} aria-describedby="user-password-help" />
             </label>
-            <p className="muted" id="user-password-help">At least 6 characters, up to 72 UTF-8 bytes.{editing ? " Leave blank to keep the current password." : ""}</p>
+            <p className="muted" id="user-password-help">At least 6 characters, up to 72 UTF-8 bytes.{editing ? " Leave blank to keep the current password." : " If SMS is enabled, the setup message lets the user choose their own password."}</p>
+            {editing && <><button type="button" className="secondary" disabled={busy || loading} onClick={resendPasswordSetup}>Send password setup SMS</button>{invitationMessage && <p className="muted" role="status">{invitationMessage}</p>}</>}
             <div className="field-row">
               <div className="select-field"><label htmlFor="user-status">Status</label>
                 <select id="user-status" name="status" value={form.status} onChange={change} disabled={busy || loading}>
@@ -234,6 +247,16 @@ export default function Users({ refreshKey, onChanged }) {
                 </select>
               </div>
             </div>
+            <fieldset className="user-assignment" disabled={busy || loading}>
+              <legend>Companies{assignmentsRequired ? " *" : ""}</legend>
+              <p className="muted">{assignmentsRequired ? "Select all companies this user can approve requests for." : "Select the companies this user belongs to."}</p>
+              {companies.length ? <div className="assignment-options">
+                {companies.map((company) => <label className="assignment-option" key={company.id}>
+                  <input type="checkbox" checked={form.companyIds.includes(company.id)} onChange={() => toggleAssignment("companyIds", company.id)} />
+                  <span>{company.name}</span>
+                </label>)}
+              </div> : <p className="muted">Create a company in Department Management first.</p>}
+            </fieldset>
             <fieldset className="user-assignment" disabled={busy || loading}>
               <legend>Departments{assignmentsRequired ? " *" : ""}</legend>
               <p className="muted">{assignmentsRequired ? "Select all departments this user can approve requests for." : "Select the departments this user belongs to."}</p>
@@ -251,16 +274,6 @@ export default function Users({ refreshKey, onChanged }) {
                 </select>
                 <p className="muted" id="main-department-help">Shown in the user's profile and new transport requests. Approval access still applies to all selected departments.</p>
               </div>}
-            </fieldset>
-            <fieldset className="user-assignment" disabled={busy || loading}>
-              <legend>Companies{assignmentsRequired ? " *" : ""}</legend>
-              <p className="muted">{assignmentsRequired ? "Select all companies this user can approve requests for." : "Select the companies this user belongs to."}</p>
-              {companies.length ? <div className="assignment-options">
-                {companies.map((company) => <label className="assignment-option" key={company.id}>
-                  <input type="checkbox" checked={form.companyIds.includes(company.id)} onChange={() => toggleAssignment("companyIds", company.id)} />
-                  <span>{company.name}</span>
-                </label>)}
-              </div> : <p className="muted">Create a company in Department Management first.</p>}
             </fieldset>
             {assignmentsRequired && (!form.departmentIds.length || !form.companyIds.length) && <p className="info">Select at least one department and company for an approver user.</p>}
             {!assignmentsRequired && form.sidebarAccess.includes("REQUESTS") && <fieldset className="user-assignment" disabled={busy || loading}>
