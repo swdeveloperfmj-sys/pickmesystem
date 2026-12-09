@@ -82,7 +82,7 @@ const departmentId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid department ID")
 const managedUserInput = z.object({
   fullName: registration.shape.fullName,
   username: registration.shape.username,
-  designation: z.string().trim().min(2).max(100).regex(/^[^<>\p{Cc}]+$/u),
+  designation: z.string().trim().max(100).regex(/^[^<>\p{Cc}]*$/u).optional(),
   contact: z.string().trim().min(7).max(30)
     .regex(/^\+?[\d\s().-]+$/, "Enter a valid contact number")
     .refine((value) => { const digits = value.replace(/\D/g, ""); return digits.length >= 7 && digits.length <= 15; }, "Contact number must contain 7 to 15 digits"),
