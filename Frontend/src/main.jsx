@@ -6,6 +6,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useNavigate,
 } from "react-router-dom";
 import { api } from "./api";
@@ -473,6 +474,46 @@ function Login({ setupRequired }) {
     </AuthLayout>
   );
 }
+function StaffPasswordSetup() {
+  const { hash } = useLocation();
+  const navigate = useNavigate();
+  const token = new URLSearchParams(hash.replace(/^#/, "")).get("token") || "";
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [complete, setComplete] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setError("");
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    if (data.password !== data.confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await api("/transport/auth/set-password", { token, password: data.password });
+      navigate("/set-password", { replace: true });
+      setComplete(true);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  return <AuthLayout login portalLabel="EMPLOYEE TRANSPORT PORTAL">
+    <span className="eyebrow accent">EMPLOYEE ACCOUNT</span>
+    <h2>Set your password</h2>
+    <p className="subtitle">Choose a password for your CTMS account.</p>
+    <ErrorBox error={error} />
+    {complete ? <>
+      <p role="status" className="info">Your password is ready. You can now sign in.</p>
+      <button className="primary" onClick={() => navigate("/login", { replace: true })}>Go to staff sign in</button>
+    </> : token ? <form onSubmit={submit}>
+      <PasswordField name="password" label="New password" minLength={12} />
+      <label htmlFor="confirm-password">Confirm new password</label>
+      <input id="confirm-password" name="confirmPassword" type="password" required minLength={12} autoComplete="new-password" />
+      <button className="primary" disabled={busy}>{busy ? "Setting password…" : "Set password"}</button>
+    </form> : <p className="error" role="alert">This link is missing its setup code. Ask your administrator to send a new password setup SMS.</p>}
+    <p className="form-bottom"><Link to="/login">Back to staff sign in</Link></p>
+  </AuthLayout>;
+}
 const sections = [
   "Dashboard",
   "User Management",
@@ -790,6 +831,7 @@ function App() {
   return (
     <Routes>
       <Route path="/login" element={<StaffLogin Layout={AuthLayout} />} />
+      <Route path="/set-password" element={<StaffPasswordSetup />} />
       <Route path="/transport" element={<StaffWorkspace ThemeToggle={ThemeToggle} Brand={Brand} />} />
       <Route
         path="/super-admin/setup"

@@ -7,6 +7,7 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import {
   randomInt,
+  randomBytes,
   randomUUID,
   createHmac,
   timingSafeEqual,
@@ -18,6 +19,7 @@ import { registerAuditLogs } from "./audit.js";
 import { isAllowedOrigin } from "./origin.js";
 import { sopConfig } from "./sop.js";
 import { staffModules, sidebarAccess, matchesApprover } from "./access.js";
+import { createSmsSender, normalizeMobile } from "./sms.js";
 
 const registration = z
   .object({
@@ -217,6 +219,26 @@ export function createApp({ config, mailer, limits = true }) {
   };
   const audit = (event, req, userId) =>
     AuditLog.create({ event, ip: req.ip, userId });
+  const hashPasswordSetupToken = (token) =>
+    createHmac("sha256", config.JWT_SECRET)
+      .update(`ctms-password-setup:${token}`)
+      .digest("hex");
+  const sendPasswordSetupSms = async (user) => {
+    if (!config.TEXTWARE_SMS_ENABLED) return "DISABLED";
+    const to = normalizeMobile(user.contact);
+    if (!to) return "INVALID_MOBILE";
+    const token = randomBytes(32).toString("base64url");
+    try {
+      await User.updateOne({ _id: user._id }, { $set: {
+        passwordSetupTokenHash: hashPasswordSetupToken(token),
+        passwordSetupExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      } });
+      const setupUrl = `${config.APP_ORIGIN}/set-password#token=${token}`;
+      const message = `CTMS sign in: ${config.APP_ORIGIN}/login | Username: ${user.username} | Set your password: ${setupUrl} | Link expires in 24 hours.`;
+      return await createSmsSender(config)({ to, message });
+    }
+    catch { return "UNKNOWN"; }
+  };
   async function setupClosed() {
     return Boolean(
       (await SetupState.exists({ _id: "super-admin" })) ||
@@ -636,7 +658,11 @@ export function createApp({ config, mailer, limits = true }) {
           }
           values.approvers = becomesApprover ? [] : requestedApproverIds;
         }
-        if (passwordHash) values.passwordHash = passwordHash;
+        if (passwordHash) {
+          values.passwordHash = passwordHash;
+          values.passwordSetupTokenHash = null;
+          values.passwordSetupExpiresAt = null;
+        }
         if (update) {
           saved = await User.findOneAndUpdate({ _id: id, role: { $ne: "SUPER_ADMIN" } },
             { $set: values }, { session, returnDocument: "after", runValidators: true });
@@ -657,10 +683,21 @@ export function createApp({ config, mailer, limits = true }) {
       { path: "companies", select: "name" },
       { path: "locations", select: "name" },
     ]);
-    res.status(update ? 200 : 201).json({ user: managedUser(saved) });
+    const invitationSmsStatus = update ? undefined : await sendPasswordSetupSms(saved);
+    res.status(update ? 200 : 201).json({
+      user: managedUser(saved),
+      ...(update ? {} : { invitationSmsStatus }),
+    });
   }
   app.post("/api/super-admin/users", (req, res) => saveUser(req, res, false));
   app.put("/api/super-admin/users/:id", (req, res) => saveUser(req, res, true));
+  app.post("/api/super-admin/users/:id/password-setup", async (req, res) => {
+    const id = departmentId.parse(req.params.id);
+    const user = await User.findOne({ _id: id, role: { $ne: "SUPER_ADMIN" } });
+    if (!user) throw new ApiError(404, "User not found or protected Super Administrator account.");
+    const invitationSmsStatus = await sendPasswordSetupSms(user);
+    res.json({ invitationSmsStatus });
+  });
   app.delete("/api/super-admin/users/:id", async (req, res) => {
     const id = departmentId.parse(req.params.id);
     const user = await User.findOneAndDelete({ _id: id, role: { $ne: "SUPER_ADMIN" } });
