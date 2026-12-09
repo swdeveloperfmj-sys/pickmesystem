@@ -235,6 +235,16 @@ export default function Users({ refreshKey, onChanged }) {
               </div>
             </div>
             <fieldset className="user-assignment" disabled={busy || loading}>
+              <legend>Companies{assignmentsRequired ? " *" : ""}</legend>
+              <p className="muted">{assignmentsRequired ? "Select all companies this user can approve requests for." : "Select the companies this user belongs to."}</p>
+              {companies.length ? <div className="assignment-options">
+                {companies.map((company) => <label className="assignment-option" key={company.id}>
+                  <input type="checkbox" checked={form.companyIds.includes(company.id)} onChange={() => toggleAssignment("companyIds", company.id)} />
+                  <span>{company.name}</span>
+                </label>)}
+              </div> : <p className="muted">Create a company in Department Management first.</p>}
+            </fieldset>
+            <fieldset className="user-assignment" disabled={busy || loading}>
               <legend>Departments{assignmentsRequired ? " *" : ""}</legend>
               <p className="muted">{assignmentsRequired ? "Select all departments this user can approve requests for." : "Select the departments this user belongs to."}</p>
               {departments.length ? <div className="assignment-options">
@@ -251,16 +261,6 @@ export default function Users({ refreshKey, onChanged }) {
                 </select>
                 <p className="muted" id="main-department-help">Shown in the user's profile and new transport requests. Approval access still applies to all selected departments.</p>
               </div>}
-            </fieldset>
-            <fieldset className="user-assignment" disabled={busy || loading}>
-              <legend>Companies{assignmentsRequired ? " *" : ""}</legend>
-              <p className="muted">{assignmentsRequired ? "Select all companies this user can approve requests for." : "Select the companies this user belongs to."}</p>
-              {companies.length ? <div className="assignment-options">
-                {companies.map((company) => <label className="assignment-option" key={company.id}>
-                  <input type="checkbox" checked={form.companyIds.includes(company.id)} onChange={() => toggleAssignment("companyIds", company.id)} />
-                  <span>{company.name}</span>
-                </label>)}
-              </div> : <p className="muted">Create a company in Department Management first.</p>}
             </fieldset>
             {assignmentsRequired && (!form.departmentIds.length || !form.companyIds.length) && <p className="info">Select at least one department and company for an approver user.</p>}
             {!assignmentsRequired && form.sidebarAccess.includes("REQUESTS") && <fieldset className="user-assignment" disabled={busy || loading}>
