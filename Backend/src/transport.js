@@ -60,7 +60,7 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
   const passwordSetupLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10 });
   const passwordSetupInput = z.object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
-    password: z.string().min(12).refine((value) => Buffer.byteLength(value, "utf8") <= 72,
+    password: z.string().min(6).refine((value) => Buffer.byteLength(value, "utf8") <= 72,
       "Password must fit within 72 UTF-8 bytes"),
   }).strict();
   app.post("/api/transport/auth/set-password", passwordSetupLimiter, async (req, res) => {

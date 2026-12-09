@@ -506,9 +506,9 @@ function StaffPasswordSetup() {
       <p role="status" className="info">Your password is ready. You can now sign in.</p>
       <button className="primary" onClick={() => navigate("/login", { replace: true })}>Go to staff sign in</button>
     </> : token ? <form onSubmit={submit}>
-      <PasswordField name="password" label="New password" minLength={12} />
+      <PasswordField name="password" label="New password" minLength={6} />
       <label htmlFor="confirm-password">Confirm new password</label>
-      <input id="confirm-password" name="confirmPassword" type="password" required minLength={12} autoComplete="new-password" />
+      <input id="confirm-password" name="confirmPassword" type="password" required minLength={6} autoComplete="new-password" />
       <button className="primary" disabled={busy}>{busy ? "Setting password…" : "Set password"}</button>
     </form> : <p className="error" role="alert">This link is missing its setup code. Ask your administrator to send a new password setup SMS.</p>}
     <p className="form-bottom"><Link to="/login">Back to staff sign in</Link></p>
