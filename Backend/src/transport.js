@@ -262,17 +262,20 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
         if (!(booking || assigned) || !["PENDING_APPROVAL", "APPROVED"].includes(status)) fail(403, "This request cannot be returned by your account.");
         reason(); nextStatus = "RETURNED"; break;
       case "START_BOOKING":
-        if (!booking || status !== "APPROVED" || !record.approvalSharedAt) fail(403, "Only booking staff can start an approved booking.");
+        if (!booking) fail(403, "Only booking staff can start a booking.");
+        if (status !== "APPROVED") fail(403, "Only approved requests can be started.");
         if (record.bookingStartedAt) fail(409, "Booking has already started. Refresh the request.");
         if (record.pickupAt <= new Date()) fail(400, "Pickup time has passed. Return this request for rescheduling.");
         changes.bookingStartedAt = new Date(); nextStatus = status; break;
       case "BOOK":
-        if (!booking || status !== "APPROVED" || !record.approvalSharedAt) fail(403, "Only the Administrative Assistant can record a booking after approval.");
+        if (!booking) fail(403, "Only booking staff can record a booking.");
+        if (status !== "APPROVED") fail(403, "Only approved requests can be booked.");
         if (record.pickupAt <= new Date()) fail(400, "Pickup time has passed. Return this request for rescheduling.");
         if (!data.externalActionConfirmed || data.bookingAmount == null) fail(400, "Enter the booking amount and confirm the actual booking is complete.");
         changes.bookingReference = data.bookingReference || ""; changes.bookingAmount = data.bookingAmount; changes.driverDetails = ""; changes.bookingRecordedBy = user._id; nextStatus = "BOOKED"; break;
       case "COMPLETE_BOOKING":
-        if (!booking || !record.approvalSharedAt || !(status === "BOOKED" || (status === "APPROVED" && record.bookingStartedAt))) fail(403, "Only booking staff can complete an active booking.");
+        if (!booking) fail(403, "Only booking staff can complete a booking.");
+        if (!(status === "BOOKED" || (status === "APPROVED" && record.bookingStartedAt))) fail(403, "There is no active booking to complete.");
         if (!data.externalActionConfirmed || data.bookingAmount == null) fail(400, "Enter the booking amount and confirm the booking is complete.");
         changes.bookingAmount = data.bookingAmount;
         changes.bookingRecordedBy = user._id;
