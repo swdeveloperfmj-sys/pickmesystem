@@ -22,37 +22,44 @@ function Dates({ filters, update }) {
   return <><label>From date<input type="date" value={filters.from} max={filters.to || undefined} onChange={(e) => update("from", e.target.value)} /></label><label>To date<input type="date" value={filters.to} min={filters.from || undefined} onChange={(e) => update("to", e.target.value)} /></label></>;
 }
 const emptyReport = { search: "", status: "", service: "", department: "", from: "", to: "" };
-export function Reports() {
+export function Reports({ admin = true, records: inputRecords, loading: inputLoading, error: inputError, onRefresh } = {}) {
   const [records, setRecords] = useState([]);
   const [filters, setFilters] = useState(emptyReport);
   const [page, setPage] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const endpoint = admin ? "/super-admin/transport/requests" : "/transport/requests";
+  useEffect(() => { if (inputRecords !== undefined) setPage(1); }, [inputRecords]);
   useEffect(() => {
+    if (inputRecords !== undefined) return;
     let active = true;
     setLoading(true); setError("");
-    api("/super-admin/transport/requests").then((data) => { if (active) { setRecords(data.requests); setPage(1); } }).catch((err) => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
+    api(endpoint).then((data) => { if (active) { setRecords(data.requests); setPage(1); } }).catch((err) => { if (active) setError(err.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [refresh]);
+  }, [refresh, endpoint, inputRecords]);
+  const reportRecords = inputRecords ?? records;
+  const reportLoading = inputRecords !== undefined ? inputLoading : loading;
+  const reportError = inputRecords !== undefined ? inputError : error;
   const update = (key, value) => { setFilters((old) => ({ ...old, [key]: value })); setPage(1); };
-  const shown = useMemo(() => records.filter((r) => {
+  const shown = useMemo(() => reportRecords.filter((r) => {
     const at = new Date(r.pickupAt).getTime();
     return (!filters.status || r.status === filters.status) && (!filters.service || r.service === filters.service)
       && (!filters.department || r.requesterDetails.department === filters.department)
       && (!filters.from || at >= new Date(`${filters.from}T00:00:00+05:30`).getTime())
       && (!filters.to || at < new Date(`${filters.to}T00:00:00+05:30`).getTime() + 86400000)
       && [r.id, r.requesterDetails.fullName, r.pickup, r.destination, r.bookingReference].join(" ").toLowerCase().includes(filters.search.trim().toLowerCase());
-  }), [records, filters]);
-  const departments = [...new Set(records.map((r) => r.requesterDetails.department).filter(Boolean))].sort();
+  }), [reportRecords, filters]);
+  const departments = [...new Set(reportRecords.map((r) => r.requesterDetails.department).filter(Boolean))].sort();
   const booked = shown.filter((r) => ["BOOKED", "COMPLETED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"].includes(r.status));
   const totalAmount = booked.reduce((total, r) => total + Math.round((r.bookingAmount || 0) * 100), 0) / 100;
   const exportRows = () => exportCsv("transport-report.csv", [["Request ID", "Requester", "Department", "Pickup (Sri Lanka)", "From", "Destination", "Service", "Status", "Booking reference", "Recorded amount (LKR)"], ...shown.map((r) => [r.id, r.requesterDetails.fullName, r.requesterDetails.department, dateTime(r.pickupAt), r.pickup, r.destination, r.service, r.status, r.bookingReference, r.bookingAmount])]);
+  const refreshReport = () => onRefresh ? onRefresh() : setRefresh((value) => value + 1);
   return <section className="insights" aria-label="Transport reports">
-    <header className="insight-heading"><div><span className="eyebrow accent">TRANSPORT INSIGHTS</span><h2>Reports</h2><p className="muted">Explore transport activity and recorded booking amounts.</p></div><div className="insight-actions"><button className="secondary" disabled={loading} onClick={() => setRefresh((n) => n + 1)}>Refresh</button><button className="primary" disabled={loading || !!error || !shown.length} onClick={exportRows}>Export CSV</button></div></header>
+    <header className="insight-heading"><div><span className="eyebrow accent">TRANSPORT INSIGHTS</span><h2>Reports</h2><p className="muted">Explore transport activity and recorded booking amounts.</p></div><div className="insight-actions"><button className="secondary" disabled={reportLoading} onClick={refreshReport}>Refresh</button><button className="primary" disabled={reportLoading || !!reportError || !shown.length} onClick={exportRows}>Export CSV</button></div></header>
     <div className="insight-filters"><label className="insight-search">Search requests<input type="search" placeholder="Name, route, request ID or booking reference" value={filters.search} onChange={(e) => update("search", e.target.value)} /></label><label>Status<select aria-label="Status" value={filters.status} onChange={(e) => update("status", e.target.value)}><option value="">All statuses</option>{["PENDING_APPROVAL", "APPROVED", "REJECTED", "RETURNED", "BOOKED", "COMPLETED", "CANCELLED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"].map((s) => <option key={s}>{s}</option>)}</select></label><label>Service<select aria-label="Service" value={filters.service} onChange={(e) => update("service", e.target.value)}><option value="">All services</option><option value="RIDE">Ride</option><option value="FLASH">Flash</option></select></label><label>Department<select aria-label="Department" value={filters.department} onChange={(e) => update("department", e.target.value)}><option value="">All departments</option>{departments.map((d) => <option key={d}>{d}</option>)}</select></label><Dates filters={filters} update={update} /><button className="secondary" onClick={() => { setFilters(emptyReport); setPage(1); }}>Clear filters</button></div>
     <p className="muted insight-caption">Dates filter pickup time in Sri Lanka. All totals and exports reflect the selected filters.</p>
-    {error ? <div className="error" role="alert">{error} Use Refresh to try again.</div> : loading ? <p role="status">Loading reports…</p> : <>
+    {reportError ? <div className="error" role="alert">{reportError} Use Refresh to try again.</div> : reportLoading ? <p role="status">Loading reports…</p> : <>
       <div className="insight-metrics">{[["Total requests", shown.length], ["Awaiting approval", shown.filter((r) => r.status === "PENDING_APPROVAL").length], ["Completed trips", shown.filter((r) => r.status === "COMPLETED").length], ["Recorded booking amount", money(totalAmount)]].map(([title, value]) => <article className="metric" key={title}><span>{title}</span><strong>{value}</strong></article>)}</div>
       <p className="muted insight-caption">Booking amount includes active and completed bookings; excludes cancelled and returned requests. This is recorded booking value, not settled expenditure.</p>
       <div className="insight-table" tabIndex={0} role="region" aria-label="Transport report results"><table><thead><tr>{["Requester / department", "Route", "Pickup · Sri Lanka", "Service", "Status", "Amount"].map((h) => <th key={h}>{h}</th>)}</tr></thead><tbody>{shown.slice((page - 1) * 25, page * 25).map((r) => <tr key={r.id}><td><strong>{r.requesterDetails.fullName}</strong><small>{r.requesterDetails.department || "Unassigned"}</small><small>{r.id}</small></td><td>{r.pickup}<small>to {r.destination}</small></td><td>{dateTime(r.pickupAt)}</td><td>{label(r.service)}</td><td><span className="badge">{label(r.status)}</span></td><td>{r.bookingAmount == null ? "—" : money(r.bookingAmount)}</td></tr>)}</tbody></table>{!shown.length && <div className="insight-empty"><h3>No matching requests</h3><p className="muted">Try changing the filters, or check back after a request is submitted.</p></div>}</div>
