@@ -21,6 +21,10 @@ export function readConfig(env = process.env) {
       TEXTWARE_SMS_USERNAME: z.string().trim().default(""),
       TEXTWARE_SMS_PASSWORD: z.string().default(""),
       TEXTWARE_SMS_SENDER_ID: z.string().trim().default(""),
+      WEB_PUSH_ENABLED: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+      WEB_PUSH_VAPID_PUBLIC_KEY: z.string().default(""),
+      WEB_PUSH_VAPID_PRIVATE_KEY: z.string().default(""),
+      WEB_PUSH_VAPID_SUBJECT: z.string().default("mailto:notifications@example.com"),
       SMTP_FROM_NAME: z.string().default("Company Transport Management System"),
       SMTP_FROM_EMAIL: z.email(),
       OTP_EXPIRES_MINUTES: z.coerce.number().int().min(1).max(5).default(5),
@@ -51,6 +55,14 @@ export function readConfig(env = process.env) {
     .refine((value) => !value.TEXTWARE_SMS_ENABLED ||
       Boolean(value.TEXTWARE_SMS_USERNAME && value.TEXTWARE_SMS_PASSWORD && value.TEXTWARE_SMS_SENDER_ID), {
       path: ["TEXTWARE_SMS_ENABLED"], message: "Enabled Textware SMS requires username, password and sender ID",
+    })
+    .refine((value) => !value.WEB_PUSH_ENABLED ||
+      (value.WEB_PUSH_VAPID_PUBLIC_KEY.length >= 40 && value.WEB_PUSH_VAPID_PRIVATE_KEY.length >= 40), {
+      path: ["WEB_PUSH_ENABLED"], message: "Enabled Web Push requires VAPID public and private keys",
+    })
+    .refine((value) => !value.WEB_PUSH_ENABLED || value.WEB_PUSH_VAPID_SUBJECT.startsWith("mailto:") ||
+      (() => { try { return new URL(value.WEB_PUSH_VAPID_SUBJECT).protocol === "https:"; } catch { return false; } })(), {
+      path: ["WEB_PUSH_VAPID_SUBJECT"], message: "Web Push VAPID subject must be a mailto address or HTTPS URL",
     })
     .parse(env);
 }

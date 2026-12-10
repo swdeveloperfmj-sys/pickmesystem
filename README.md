@@ -41,12 +41,20 @@ Configure `Backend/.env`:
 | `APP_ORIGIN`             | Exact browser origin, e.g. `http://localhost:5173`; use your HTTPS origin in production             |
 | `NODE_ENV`               | `development` locally, `production` for deployment                                                  |
 | `PORT`                   | Backend port, default `5000`                                                                        |
+| `WEB_PUSH_ENABLED`       | `false` by default; set `true` after adding a VAPID key pair                                         |
+| `WEB_PUSH_VAPID_PUBLIC_KEY` | Public VAPID key used by browsers to subscribe                                                      |
+| `WEB_PUSH_VAPID_PRIVATE_KEY` | Private VAPID key used by the backend; keep it secret                                              |
+| `WEB_PUSH_VAPID_SUBJECT` | Contact for push providers, for example `mailto:admin@example.com`                                  |
 
 The SMTP connection is checked at startup. Port 587 requires STARTTLS; certificate verification remains enabled. Configure an organization CA through Node's normal trust mechanism (`NODE_EXTRA_CA_CERTS`) if your internal relay uses a private CA. A send failure returns a generic error without exposing SMTP details or creating an account.
 
 ## Transport SMS notifications
 
 Set `TEXTWARE_SMS_ENABLED=true` in `Backend/.env`, then configure `TEXTWARE_SMS_URL`, `TEXTWARE_SMS_USERNAME`, `TEXTWARE_SMS_PASSWORD`, and `TEXTWARE_SMS_SENDER_ID` from your TextWare account. Keep the credentials in the ignored `.env` file or your hosting provider's secret settings; do not commit them. The backend sends short status messages to active assigned approvers when a request is submitted, to the requester and relevant booking staff when it is approved, and to involved users when its status changes. Sri Lankan mobile numbers entered as `07XXXXXXXX` or `947XXXXXXXX` are normalized for the gateway. Notifications are queued with the workflow update, and gateway errors do not undo a request or approval.
+
+## Device push notifications
+
+From `Backend`, generate a VAPID key pair with `npx web-push generate-vapid-keys --json`. Put the public and private values in `WEB_PUSH_VAPID_PUBLIC_KEY` and `WEB_PUSH_VAPID_PRIVATE_KEY`, set `WEB_PUSH_VAPID_SUBJECT` to an administrator contact, then set `WEB_PUSH_ENABLED=true`. Keep the private key only in the ignored `.env` or your hosting provider's secret settings. Each staff member then opens **Settings** and chooses **Enable on this device** in each browser/device where they want alerts. The app sends generic push messages to the requester, assigned approvers, and relevant booking staff when a request is submitted or its status changes; request details are not included on the lock screen. Production must use HTTPS, and whether alerts arrive while a browser is closed also depends on that browser and device's push support and notification settings.
 
 ## First Super Admin setup
 
