@@ -371,7 +371,10 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
         {choices.map((choice) => <button className={choice === "COMPLETE_BOOKING" || choice === "START_BOOKING" || choice === "APPROVE" || choice === "MOVE_TO_ACTIVE" ? "ride-primary-action" : "secondary"} key={choice} disabled={openingPickMe} onClick={() => { if (choice === "START_BOOKING") { launchPickMe(record, true); return; } setAction({ id: record.id, value: choice }); setForm(null); }}>{choice === "START_BOOKING" ? "Book" : choice === "COMPLETE_BOOKING" ? "Complete booking" : choice === "MOVE_TO_ACTIVE" ? "Move to Active bookings" : label(choice)}</button>)}
         {!choices.length && !(own && ["PENDING_APPROVAL", "RETURNED", "REJECTED"].includes(record.status)) && <span className="ride-caption">No actions available</span>}
       </>}>
-        {!admin && permissions.book && record.status === "APPROVED" && record.bookingStartedAt && <><span className="ride-caption">Booking in progress</span>{record.service === "RIDE" && <button className="secondary" disabled={openingPickMe} onClick={() => launchPickMe(record)}>Open PickMe</button></>}{action?.id === record.id && <ActionForm key={record.id + action.value} record={record} action={action.value} base={base} admin={admin} onClose={() => setAction(null)} onSaved={saved} />}
+        <>
+          {!admin && permissions.book && record.status === "APPROVED" && record.bookingStartedAt && <><span className="ride-caption">Booking in progress</span>{record.service === "RIDE" && <button className="secondary" disabled={openingPickMe} onClick={() => launchPickMe(record)}>Open PickMe</button>}</>}
+          {action?.id === record.id && <ActionForm key={record.id + action.value} record={record} action={action.value} base={base} admin={admin} onClose={() => setAction(null)} onSaved={saved} />}
+        </>
       </RequestDetailsCard>;
     })}</div>)}
   </section>;
