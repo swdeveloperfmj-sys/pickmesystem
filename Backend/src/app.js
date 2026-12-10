@@ -872,6 +872,67 @@ export function createApp({ config, mailer, limits = true }) {
       completedBookings,
     });
   });
+  app.get("/api/super-admin/dashboard/transport-analytics", async (req, res) => {
+    const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).parse(req.query.month);
+    const [year, monthNumber] = month.split("-").map(Number);
+    const localMonthStart = new Date(0);
+    localMonthStart.setUTCFullYear(year, monthNumber - 1, 1);
+    localMonthStart.setUTCHours(0, 0, 0, 0);
+    const localNextMonthStart = new Date(localMonthStart);
+    localNextMonthStart.setUTCMonth(localNextMonthStart.getUTCMonth() + 1);
+    const sriLankaOffset = 5.5 * 60 * 60 * 1000;
+    const start = new Date(localMonthStart.getTime() - sriLankaOffset);
+    const end = new Date(localNextMonthStart.getTime() - sriLankaOffset);
+    const [users, usage] = await Promise.all([
+      User.find({ role: { $ne: "SUPER_ADMIN" } })
+        .select("fullName username status isActive department")
+        .populate("department", "name")
+        .lean(),
+      TransportRequest.aggregate([
+        { $match: {
+          service: "RIDE",
+          status: { $in: ["BOOKED", "COMPLETED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"] },
+          bookingAmount: { $gt: 0 },
+          pickupAt: { $gte: start, $lt: end },
+        } },
+        { $group: {
+          _id: "$requester",
+          hires: { $sum: 1 },
+          spendCents: { $sum: { $round: [{ $multiply: ["$bookingAmount", 100] }, 0] } },
+          requesterName: { $first: "$requesterDetails.fullName" },
+          department: { $first: "$requesterDetails.department" },
+        } },
+      ]),
+    ]);
+    const usageByUser = new Map(usage.map((row) => [String(row._id), row]));
+    const rows = users.map((user) => {
+      const key = String(user._id);
+      const totals = usageByUser.get(key);
+      usageByUser.delete(key);
+      return {
+        userId: key,
+        fullName: user.fullName,
+        username: user.username,
+        department: totals?.department || user.department?.name || "",
+        status: user.isActive && user.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+        hires: totals?.hires || 0,
+        spendCents: totals?.spendCents || 0,
+      };
+    });
+    for (const [userId, totals] of usageByUser) {
+      rows.push({
+        userId,
+        fullName: totals.requesterName || "Former user",
+        username: "",
+        department: totals.department || "",
+        status: "INACTIVE",
+        hires: totals.hires,
+        spendCents: totals.spendCents,
+      });
+    }
+    rows.sort((a, b) => b.spendCents - a.spendCents || a.fullName.localeCompare(b.fullName));
+    res.set("Cache-Control", "no-store").json({ month, users: rows });
+  });
   registerTransport(app, { config, requireSuperAdmin });
   app.use((_req, res) =>
     res.status(404).json({ message: "Endpoint not found." }),

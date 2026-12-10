@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { api } from "./api";
 import { openPickMeBooking } from "./pickmeBooking";
 import StaffSidebar from "./StaffSidebar";
@@ -39,12 +39,13 @@ function WorkspaceIcon({ type, size = 22 }) {
 
 export function StaffLogin({ Layout }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault();
     setBusy(true); setError("");
-    try { await api("/transport/auth/login", Object.fromEntries(new FormData(event.currentTarget))); navigate("/transport", { replace: true }); }
+    try { await api("/transport/auth/login", Object.fromEntries(new FormData(event.currentTarget))); navigate(location.state?.from || "/transport", { replace: true }); }
     catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <Layout login portalLabel="EMPLOYEE TRANSPORT PORTAL">
@@ -78,6 +79,7 @@ export function SopSummary() {
 
 export function StaffWorkspace({ ThemeToggle, Brand }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -85,11 +87,11 @@ export function StaffWorkspace({ ThemeToggle, Brand }) {
   const policyDialog = useRef(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [overview, setOverview] = useState(null);
-  const [selectedSection, setSelectedSection] = useState("DASHBOARD");
+  const [selectedSection, setSelectedSection] = useState(() => new URLSearchParams(window.location.search).get("section") || "DASHBOARD");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   async function load() {
     try { const data = await api("/transport/me"); setUser(data.user); setError(""); }
-    catch (err) { if (err.status === 401) navigate("/login", { replace: true }); else setError(err.message); }
+    catch (err) { if (err.status === 401) navigate("/login", { replace: true, state: { from: `${location.pathname}${location.search}` } }); else setError(err.message); }
   }
   useEffect(() => { load(); window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); }, []);
   async function acknowledge() {
@@ -134,7 +136,7 @@ export function StaffWorkspace({ ThemeToggle, Brand }) {
       {section !== "SETTINGS" && <div className="staff-support-grid">
         <section className="staff-guidelines"><span className="staff-support-icon"><WorkspaceIcon type="book" /></span><div className="staff-support-copy"><div className="staff-support-title"><h2>Travel guidelines</h2><span className={`staff-policy-status${user.sopAcknowledgedAt ? " is-read" : ""}`}>{user.sopAcknowledgedAt ? "Acknowledged" : "Please review"}</span></div><p>Official trips only. Share your request and approval at least 30 minutes before pickup.</p></div><button className="secondary" onClick={() => policyDialog.current.showModal()}>Read guidelines <span aria-hidden="true">↗</span></button></section>
       </div>}
-      {section === "SETTINGS" ? <StaffSettings Icon={WorkspaceIcon} canBook={user.permissions?.book} /> : !section ? <section className="empty-state"><h2>No workspace access assigned</h2><p className="muted">Ask your Super Administrator to grant sidebar access in User Management.</p></section> : <TransportPanel key={`${section}:${user.sidebarAccess.join(",")}`} user={user} section={sectionTitle} refreshKey={refreshKey} onStats={setOverview} />}
+      {section === "SETTINGS" ? <StaffSettings Icon={WorkspaceIcon} canBook={user.permissions?.book} /> : !section ? <section className="empty-state"><h2>No workspace access assigned</h2><p className="muted">Ask your Super Administrator to grant sidebar access in User Management.</p></section> : <TransportPanel key={`${section}:${user.sidebarAccess.join(",")}`} user={user} section={sectionTitle} refreshKey={refreshKey} onStats={setOverview} focusRequestId={new URLSearchParams(location.search).get("request")} />}
     </div>
   </main></div>;
 }
@@ -211,7 +213,7 @@ function ActionForm({ record, action, base, onClose, onSaved }) {
   </form>;
 }
 
-export function TransportPanel({ user, admin = false, refreshKey, section = "Transport Requests", onChanged = () => {}, onStats }) {
+export function TransportPanel({ user, admin = false, refreshKey, section = "Transport Requests", onChanged = () => {}, onStats, focusRequestId = "" }) {
   const [openingPickMe, setOpeningPickMe] = useState(false);
   async function launchPickMe(record, start = false) {
     setOpeningPickMe(true); setError("");
@@ -317,6 +319,15 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
     if (!admin) return String(record.requester) === user.id;
     return true;
   });
+  const notificationRecord = focusRequestId ? records.find((record) => record.id === focusRequestId) : null;
+  const displayedRequests = notificationRecord
+    ? [notificationRecord, ...shown.filter((record) => record.id !== notificationRecord.id)]
+    : shown;
+  useEffect(() => {
+    if (!loading && notificationRecord && !dashboardSection) {
+      document.getElementById(`request-${notificationRecord.id}`)?.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }, [loading, notificationRecord, dashboardSection]);
   if (["Reports", "Request History"].includes(section)) return <section className="transport-form page-enter" aria-label={section}><h2>{section}</h2>{error && <div className="error" role="alert">{error}</div>}{loading ? <p role="status">Loading requests...</p> : section === "Reports" ? <><p className="muted">Summary of requests your account is permitted to view.</p><div className="staff-overview">{[["Total requests", records.length], ["Awaiting approval", records.filter((record) => record.status === "PENDING_APPROVAL").length], ["Active trips", records.filter((record) => ["APPROVED", "BOOKED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"].includes(record.status)).length], ["Completed", records.filter((record) => record.status === "COMPLETED").length]].map(([title, count]) => <article className="staff-stat" key={title}><div><span>{title}</span><strong>{count}</strong></div></article>)}</div></> : <><p className="muted">Activity on requests your account is permitted to view.</p>{records.length ? records.map((record) => <article className="request-card" key={record.id}><h3>{record.pickup} to {record.destination}</h3><p>{record.requesterDetails.fullName}</p><ol className="staff-history">{record.history.map((item, index) => <li key={index}><strong>{label(item.action)}</strong> &middot; {item.actorName} &middot; {displayDate(item.at)}<p>{item.note}</p></li>)}</ol></article>) : <p>No request activity yet.</p>}</>}</section>;
   return <section aria-label="Transport workflow">
     {section === "Booking Management" && <>
@@ -333,7 +344,7 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
     <dialog ref={requestDialog} className="request-dialog" aria-label={form?.id ? "Edit transport request" : "New transport request"} onCancel={(event) => { event.preventDefault(); setForm(null); }} onFocusCapture={(event) => { if (window.matchMedia("(max-width: 700px)").matches) window.setTimeout(() => event.target.scrollIntoView({ block: "center", behavior: "smooth" }), 250); }}>
       {form && <RequestForm key={form.id || "new"} record={form.id ? form : null} user={user} approvers={approvers} departments={departments} onClose={() => setForm(null)} onSaved={saved} />}
     </dialog>
-    {!dashboardSection && (loading ? <p role="status">Loading requests…</p> : !shown.length ? <div className="empty-state staff-request-empty"><span className="staff-empty-icon"><WorkspaceIcon type={section === "Approval Management" ? (approvalTab === "approved" ? "check" : approvalTab === "rejected" ? "clock" : "check") : "route"} size={28} /></span><h2>{section === "Approval Management" ? (approvalTab === "approved" ? "No approved requests yet" : approvalTab === "rejected" ? "No rejected requests yet" : "No pending approvals") : "No requests yet"}</h2><p className="muted">{section === "Approval Management" ? (approvalTab === "approved" ? "Requests you approve will appear here in your approval history." : approvalTab === "rejected" ? "Requests you reject or return will appear here in your history." : "Requests waiting for your approval will appear here.") : "Once a request is submitted, its approval and trip updates will appear here."}</p></div> : <div className="ride-details-list">{shown.map((record) => {
+    {!dashboardSection && (loading ? <p role="status">Loading requests…</p> : !displayedRequests.length ? <div className="empty-state staff-request-empty"><span className="staff-empty-icon"><WorkspaceIcon type={section === "Approval Management" ? (approvalTab === "approved" ? "check" : approvalTab === "rejected" ? "clock" : "check") : "route"} size={28} /></span><h2>{section === "Approval Management" ? (approvalTab === "approved" ? "No approved requests yet" : approvalTab === "rejected" ? "No rejected requests yet" : "No pending approvals") : "No requests yet"}</h2><p className="muted">{section === "Approval Management" ? (approvalTab === "approved" ? "Requests you approve will appear here in your approval history." : approvalTab === "rejected" ? "Requests you reject or return will appear here in your history." : "Requests waiting for your approval will appear here.") : "Once a request is submitted, its approval and trip updates will appear here."}</p></div> : <div className="ride-details-list">{displayedRequests.map((record) => {
       const own = !admin && String(record.requester) === user.id && permissions.request;
       const assigned = !admin && reviewsRequest(record, user) && permissions.approve;
       const choices = [];
@@ -349,7 +360,7 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
         if (["BOOKED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"].includes(record.status)) choices.push("REPORT_ISSUE");
         if (!["COMPLETED", "CANCELLED", "CANCELLATION_REQUESTED"].includes(record.status)) choices.push("CANCEL");
       }
-      return <RequestDetailsCard key={record.id} record={record} actions={<>
+      return <RequestDetailsCard key={record.id} id={`request-${record.id}`} highlighted={record.id === focusRequestId} record={record} actions={<>
         {own && ["PENDING_APPROVAL", "RETURNED", "REJECTED"].includes(record.status) && <button className="secondary" onClick={() => setForm(record)}>Edit request</button>}
         {choices.map((choice) => <button className={choice === "COMPLETE_BOOKING" || choice === "START_BOOKING" || choice === "APPROVE" ? "ride-primary-action" : "secondary"} key={choice} disabled={openingPickMe} onClick={() => { if (choice === "START_BOOKING") { launchPickMe(record, true); return; } setAction({ id: record.id, value: choice }); setForm(null); }}>{choice === "START_BOOKING" ? "Book" : choice === "COMPLETE_BOOKING" ? "Complete booking" : label(choice)}</button>)}
         {!choices.length && !(own && ["PENDING_APPROVAL", "RETURNED", "REJECTED"].includes(record.status)) && <span className="ride-caption">No actions available</span>}

@@ -114,11 +114,12 @@ export async function processPushQueue(send, limit = 30) {
     }
 
     try {
+      const section = job.audience === "requester" ? "REQUESTS" : job.audience === "approver" ? "APPROVALS" : "BOOKINGS";
       await send({ endpoint: subscription.endpoint, keys: subscription.keys }, {
         title: "Transport request update",
         body: job.message,
         tag: `ctms-${job.request}-${job.version}`,
-        url: "/transport",
+        url: `/transport?request=${encodeURIComponent(String(job.request))}&section=${section}`,
       });
       await PushNotification.updateOne({ _id: job._id }, { $set: { status: "SENT", outcome: "PUSH_SERVICE_ACCEPTED" } });
     } catch (error) {

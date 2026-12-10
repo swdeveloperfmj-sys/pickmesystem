@@ -23,13 +23,15 @@ export function smsMessage(record, action, audience) {
   let state = labels[action];
   if (["SUBMITTED", "RESUBMITTED"].includes(action) && record.status === "APPROVED") state = "automatically approved";
   if (record.status === "CANCELLATION_REQUESTED") state = "cancellation requested";
+  const nameChars = Array.from(record.requesterDetails?.fullName?.trim() || "Staff member");
+  const requester = nameChars.length > 40 ? `${nameChars.slice(0, 37).join("")}...` : nameChars.join("");
   const next = audience === "approver" && record.status === "PENDING_APPROVAL" ? "Please review in CTMS."
     : audience === "booking" && record.status === "APPROVED" && !record.bookingStartedAt ? "Please arrange booking in CTMS."
     : audience === "booking" && ["REQUEST_CHANGE", "CANCEL", "REPORT_ISSUE"].includes(action) ? "Please review in CTMS."
     : audience === "requester" && record.status === "RETURNED" ? "Please correct and resubmit in CTMS."
     : "View details in CTMS.";
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }).format(record.pickupAt);
-  return `CTMS ${record.service} #${String(record._id).slice(-8)}: ${state}. Pickup ${time} (SL). ${next}`;
+  return `CTMS ${record.service} - ${requester}: ${state}. Pickup ${time} (SL). ${next}`;
 }
 
 export async function queueTransportSms(record, action, config, session) {
