@@ -11,5 +11,5 @@ export const defaultAccess = (role) => ["DASHBOARD", "REQUESTS", ...(["MANAGER",
 // Booking setup follows booking access; it is not a separate workflow permission.
 export const staffNavigation = (user) => [
   ...staffModules.filter((module) => user.sidebarAccess.includes(module.key)),
-  ...(user.sidebarAccess.includes("BOOKINGS") ? [{ key: "SETTINGS", title: "Settings", icon: "settings" }] : []),
+  ...(user.sidebarAccess.length ? [{ key: "SETTINGS", title: "Settings", icon: "settings" }] : []),
 ];

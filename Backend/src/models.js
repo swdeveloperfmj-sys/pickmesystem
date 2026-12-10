@@ -97,6 +97,30 @@ export const SmsNotification = mongoose.model("SmsNotification", new Schema({
 }, { timestamps: true }));
 SmsNotification.schema.index({ request: 1, version: 1, recipient: 1 }, { unique: true });
 
+export const WebPushSubscription = mongoose.model("WebPushSubscription", new Schema({
+  user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+  endpoint: { type: String, required: true, unique: true, maxlength: 2048 },
+  expirationTime: { type: Number, default: null },
+  keys: { p256dh: { type: String, required: true }, auth: { type: String, required: true } },
+}, { timestamps: true }));
+
+export const PushNotification = mongoose.model("PushNotification", new Schema({
+  request: { type: Schema.Types.ObjectId, ref: "TransportRequest", required: true },
+  version: { type: Number, required: true },
+  recipient: { type: Schema.Types.ObjectId, ref: "User", required: true },
+  subscription: { type: Schema.Types.ObjectId, ref: "WebPushSubscription", required: true },
+  audience: { type: String, enum: ["requester", "approver", "booking"], required: true },
+  action: { type: String, required: true },
+  message: { type: String, required: true, maxlength: 200 },
+  status: { type: String, enum: ["PENDING", "SENDING", "SENT", "FAILED", "SKIPPED", "UNKNOWN"], default: "PENDING", index: true },
+  attempts: { type: Number, min: 0, default: 0 },
+  availableAt: { type: Date, default: Date.now, index: true },
+  attemptedAt: Date,
+  outcome: String,
+}, { timestamps: true }));
+PushNotification.schema.index({ request: 1, version: 1, subscription: 1 }, { unique: true });
+PushNotification.schema.index({ status: 1, availableAt: 1, createdAt: 1 });
+
 export const Department = mongoose.model(
   "Department",
   new Schema(
@@ -173,6 +197,8 @@ export async function initializeDatabase() {
     Role.init(),
     TransportRequest.init(),
     SmsNotification.init(),
+    WebPushSubscription.init(),
+    PushNotification.init(),
   ]);
   // Replace the original unique index, which permits only one user without email.
   // The partial unique index above is installed before dropping the old index.

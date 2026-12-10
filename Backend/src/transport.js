@@ -5,15 +5,23 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { User, Department, TransportRequest } from "./models.js";
+import { User, Department, TransportRequest, WebPushSubscription, PushNotification } from "./models.js";
 import { sopConfig, transportPermissions, canRequest, canApprove, canBook, eligibleVehicles } from "./sop.js";
 import { sidebarAccess, hasAccess, assignedApproverAllowed } from "./access.js";
 import { queueTransportSms } from "./sms.js";
+import { queueTransportPush } from "./push.js";
 
 const fail = (status, message) => { const error = new Error(message); error.status = status; throw error; };
 const id = z.string().regex(/^[a-f\d]{24}$/i, "Invalid record ID");
 const text = z.string().trim().min(2).max(500);
 const contact = z.string().regex(/^\d{7,15}$/, "Contact number must contain 7 to 15 digits");
+const pushEndpoint = z.url().max(2048).refine((value) => new URL(value).protocol === "https:", "Push subscription endpoint must use HTTPS");
+const pushEndpointInput = z.object({ endpoint: pushEndpoint }).strict();
+const pushSubscriptionInput = z.object({
+  endpoint: pushEndpoint,
+  expirationTime: z.number().nonnegative().nullable().optional(),
+  keys: z.object({ p256dh: z.string().min(16).max(256), auth: z.string().min(8).max(256) }).strict(),
+}).strict();
 const requestInput = z.object({
   service: z.enum(["RIDE", "FLASH"]),
   requesterDesignation: z.string().trim().max(100).default(""), requesterContact: contact, departmentId: id,
@@ -58,6 +66,7 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
     config.NODE_ENV === "production" ? "none" : "strict";
   const dummyHash = bcrypt.hashSync(randomUUID(), 12);
   const passwordSetupLimiter = rateLimit({ windowMs: 15 * 60000, limit: 10 });
+  const pushSubscriptionLimiter = rateLimit({ windowMs: 15 * 60000, limit: 30 });
   const passwordSetupInput = z.object({
     token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
     password: z.string().min(6).refine((value) => Buffer.byteLength(value, "utf8") <= 72,
@@ -107,6 +116,31 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
     res.sendStatus(204);
   });
   router.get("/config", (_req, res) => res.json(sopConfig));
+  router.get("/push/config", (_req, res) => res.json({
+    enabled: config.WEB_PUSH_ENABLED,
+    publicKey: config.WEB_PUSH_ENABLED ? config.WEB_PUSH_VAPID_PUBLIC_KEY : "",
+  }));
+  router.post("/push/subscriptions/check", pushSubscriptionLimiter, async (req, res) => {
+    const { endpoint } = pushEndpointInput.parse(req.body);
+    const registered = Boolean(await WebPushSubscription.exists({ user: req.user._id, endpoint }));
+    res.json({ registered });
+  });
+  router.post("/push/subscriptions", pushSubscriptionLimiter, async (req, res) => {
+    if (!config.WEB_PUSH_ENABLED) fail(503, "Device notifications are not configured yet.");
+    const data = pushSubscriptionInput.parse(req.body);
+    const subscription = await WebPushSubscription.findOneAndUpdate(
+      { endpoint: data.endpoint },
+      { $set: { user: req.user._id, endpoint: data.endpoint, expirationTime: data.expirationTime ?? null, keys: data.keys } },
+      { upsert: true, returnDocument: "after", runValidators: true, setDefaultsOnInsert: true },
+    );
+    res.json({ subscribed: true, id: subscription.id });
+  });
+  router.delete("/push/subscriptions", pushSubscriptionLimiter, async (req, res) => {
+    const { endpoint } = pushEndpointInput.parse(req.body);
+    const subscription = await WebPushSubscription.findOneAndDelete({ user: req.user._id, endpoint });
+    if (subscription) await PushNotification.deleteMany({ subscription: subscription._id, status: "PENDING" });
+    res.sendStatus(204);
+  });
   router.get("/departments", async (_req, res) => res.json({ departments: (await Department.find().sort({ name: 1 })).map((department) => ({ id: department.id, name: department.name })) }));
   router.post("/acknowledge", async (req, res) => {
     z.object({ acknowledged: z.literal(true) }).strict().parse(req.body);
@@ -193,6 +227,7 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
         if (!saved) fail(409, "This request cannot be edited now. Refresh its status.");
       } else [saved] = await TransportRequest.create([{ ...values, history }], { session });
       await queueTransportSms(saved, update ? "RESUBMITTED" : "SUBMITTED", config, session);
+      await queueTransportPush(saved, update ? "RESUBMITTED" : "SUBMITTED", config, session);
       return saved;
     });
     res.status(update ? 200 : 201).json({ request: publicRequest(record) });
@@ -285,6 +320,7 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
       { $set: { ...changes, status: nextStatus }, $inc: { version: 1 }, $push: { history: event(user, data.action, ["BOOK", "COMPLETE_BOOKING"].includes(data.action) ? `Booking amount: LKR ${data.bookingAmount.toFixed(2)}.${data.bookingReference ? ` PickMe reference: ${data.bookingReference}.` : ""}` : data.note) } }, { returnDocument: "after", session });
       if (!result) fail(409, "This request changed. Refresh before trying again.");
       await queueTransportSms(result, data.action, config, session);
+      await queueTransportPush(result, data.action, config, session);
       return result;
     });
     res.json({ request: publicRequest(updated) });

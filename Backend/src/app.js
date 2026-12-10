@@ -13,7 +13,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { z } from "zod";
-import { User, SuperAdminSetup, SetupState, AuditLog, Department, Company, Location, Role, TransportRequest, OrganizationBudget } from "./models.js";
+import { User, SuperAdminSetup, SetupState, AuditLog, Department, Company, Location, Role, TransportRequest, OrganizationBudget, WebPushSubscription, PushNotification } from "./models.js";
 import { registerTransport } from "./transport.js";
 import { registerAuditLogs } from "./audit.js";
 import { isAllowedOrigin } from "./origin.js";
@@ -700,8 +700,14 @@ export function createApp({ config, mailer, limits = true }) {
   });
   app.delete("/api/super-admin/users/:id", async (req, res) => {
     const id = departmentId.parse(req.params.id);
-    const user = await User.findOneAndDelete({ _id: id, role: { $ne: "SUPER_ADMIN" } });
-    if (!user) throw new ApiError(404, "User not found or protected Super Administrator account.");
+    await mongoose.connection.transaction(async (session) => {
+      const user = await User.findOneAndDelete({ _id: id, role: { $ne: "SUPER_ADMIN" } }, { session });
+      if (!user) throw new ApiError(404, "User not found or protected Super Administrator account.");
+      const subscriptions = await WebPushSubscription.find({ user: user._id }).select("_id").session(session);
+      await PushNotification.deleteMany({ recipient: user._id }, { session });
+      if (subscriptions.length) await PushNotification.deleteMany({ subscription: { $in: subscriptions.map(({ _id: subscriptionId }) => subscriptionId) } }, { session });
+      await WebPushSubscription.deleteMany({ user: user._id }, { session });
+    });
     res.sendStatus(204);
   });
   const companyInput = z.object({
