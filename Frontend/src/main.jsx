@@ -15,6 +15,7 @@ import "./styles.css";
 import Departments from "./Departments";
 import Users from "./Users";
 import { Reports, AuditLogs } from "./Reporting";
+import HireAnalytics from "./HireAnalytics";
 import SystemSettings from "./SystemSettings";
 import { StaffLogin, StaffWorkspace, TransportPanel } from "./Transport";
 
@@ -523,6 +524,7 @@ const sections = [
   "Approval Management",
   "Booking Management",
   "Reports",
+  "Hire Analytics",
   "Audit Logs",
   "System Settings",
 ];
@@ -673,7 +675,7 @@ function Dashboard() {
               className={section === item ? "active" : ""}
             >
               <span aria-hidden="true">
-                {["▦", "♙", "▤", "♧", "⇄", "☑", "▣", "▥", "◷", "⚙"][i]}
+                {["▦", "♙", "▤", "♧", "⇄", "☑", "▣", "▥", "▤", "◷", "⚙"][i]}
               </span>
               <span className="nav-text">{item}</span>
             </button>
@@ -771,6 +773,8 @@ function Dashboard() {
             <Users refreshKey={departmentRefresh} onChanged={refreshStats} />
           ) : section === "Reports" ? (
             <Reports />
+          ) : section === "Hire Analytics" ? (
+            <HireAnalytics />
           ) : section === "Audit Logs" ? (
             <AuditLogs />
           ) : section === "System Settings" ? (

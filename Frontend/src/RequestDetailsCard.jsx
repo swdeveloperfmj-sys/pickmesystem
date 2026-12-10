@@ -16,9 +16,9 @@ function Icon({ type }) {
 function Column({ title, icon, children }) {
   return <section className="ride-column"><h3><Icon type={icon} />{title}</h3>{children}</section>;
 }
-export default function RequestDetailsCard({ record, actions, children }) {
+export default function RequestDetailsCard({ record, actions, children, id, highlighted = false }) {
   const decision = ["REJECTED", "RETURNED"].includes(record.status) ? [...(record.history || [])].reverse().find((item) => item.action === (record.status === "REJECTED" ? "REJECT" : "RETURN")) : null;
-  return <article className="ride-details-card" aria-label={`Request ${record.id}`}>
+  return <article id={id} className={`ride-details-card${highlighted ? " notification-request" : ""}`} aria-label={`Request ${record.id}`}>
     <header className="ride-card-header"><h2><span className="ride-title-icon"><Icon type="trip" /></span>{record.service === "RIDE" ? "Ride" : "Delivery"} Request Details</h2><span className={`ride-status status-${record.status.toLowerCase()}`}><Icon type={ ["APPROVED", "BOOKED", "COMPLETED"].includes(record.status) ? "check" : "clock"} />{label(record.status)}</span></header>
     <div className="ride-card-grid">
       <Column title="Journey" icon="trip">
