@@ -93,7 +93,15 @@ export function StaffWorkspace({ ThemeToggle, Brand }) {
     try { const data = await api("/transport/me"); setUser(data.user); setError(""); }
     catch (err) { if (err.status === 401) navigate("/login", { replace: true, state: { from: `${location.pathname}${location.search}` } }); else setError(err.message); }
   }
-  useEffect(() => { load(); window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); }, []);
+  useEffect(() => {
+    load();
+    window.addEventListener("focus", load);
+    const profileRefresh = window.setInterval(load, 30_000);
+    return () => {
+      window.removeEventListener("focus", load);
+      window.clearInterval(profileRefresh);
+    };
+  }, []);
   async function acknowledge() {
     setBusy(true); setError("");
     try { const data = await api("/transport/acknowledge", { acknowledged: true }); setUser(data.user); policyDialog.current.close(); }
