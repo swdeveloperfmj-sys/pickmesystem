@@ -188,27 +188,32 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
   </section>;
 }
 
-function ActionForm({ record, action, base, onClose, onSaved }) {
+function ActionForm({ record, action, base, admin = false, onClose, onSaved }) {
   const bookingAction = ["BOOK", "COMPLETE_BOOKING"].includes(action);
+  const adminMoveToActive = admin && action === "MOVE_TO_ACTIVE";
   const [note, setNote] = useState(""); const [checked, setChecked] = useState(false); const [route, setRoute] = useState(false); const [completion, setCompletion] = useState(false);
   const [amount, setAmount] = useState(""); const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError("");
     try {
-      const data = await api(`${base}/requests/${record.id}/action`, { action, version: record.version, note, approvalShared: checked, externalActionConfirmed: checked, ...(bookingAction ? { bookingAmount: Number(amount) } : {}), routeVerified: route, completionMessageChecked: completion });
+      const data = adminMoveToActive
+        ? await api(`${base}/requests/${record.id}/move-to-active`, { version: record.version, reason: note, confirmation: checked })
+        : await api(`${base}/requests/${record.id}/action`, { action, version: record.version, note, approvalShared: checked, externalActionConfirmed: checked, ...(bookingAction ? { bookingAmount: Number(amount) } : {}), routeVerified: route, completionMessageChecked: completion });
       onSaved(data.request); onClose();
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   }
-  const requiresReason = ["REJECT", "RETURN", "CANCEL", "CONFIRM_CANCEL", "REQUEST_CHANGE", "CONFIRM_CHANGE", "REPORT_ISSUE"].includes(action);
+  const requiresReason = adminMoveToActive || ["REJECT", "RETURN", "CANCEL", "CONFIRM_CANCEL", "REQUEST_CHANGE", "CONFIRM_CHANGE", "REPORT_ISSUE"].includes(action);
   return <form className="transport-action" onSubmit={submit}>
-    <h3>{action === "COMPLETE_BOOKING" ? "Complete booking" : label(action)}</h3>{error && <div className="error" role="alert">{error}</div>}
+    <h3>{adminMoveToActive ? "Move to Active bookings" : action === "COMPLETE_BOOKING" ? "Complete booking" : label(action)}</h3>{error && <div className="error" role="alert">{error}</div>}
     {["CANCEL", "REQUEST_CHANGE", "REPORT_ISSUE"].includes(action) && <p className="info">Inform the Administrative Assistant immediately through your designated communication channel. Saving here does not send a notification or change a PickMe booking.</p>}
+    {adminMoveToActive && <p className="info">This moves the overdue approved request to Active bookings for tracking. It does not create or complete a PickMe booking; booking staff must still record the actual booking.</p>}
     <fieldset className="transport-fields" disabled={busy}>
       {!bookingAction && <label>Notes / reason<textarea value={note} onChange={(event) => setNote(event.target.value)} required={requiresReason} minLength={requiresReason ? 2 : undefined} maxLength={1000} /></label>}
       {bookingAction && <><label>Booking amount (LKR)<input type="number" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} required min="0.01" max="999999999.99" step="0.01" placeholder="e.g. 1500.00" /></label></>}
+      {adminMoveToActive && <label className="check-label"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} required />I confirm the pickup time has passed and this move is only for tracking.</label>}
       {["APPROVE", "BOOK", "COMPLETE_BOOKING", "CONFIRM_CANCEL", "CONFIRM_CHANGE"].includes(action) && <label className="check-label"><input type="checkbox" checked={checked} onChange={(event) => setChecked(event.target.checked)} required />{action === "APPROVE" ? "I checked need, justification and vehicle eligibility and shared my approval in WhatsApp." : bookingAction ? "I checked completeness and approval, and completed the booking in PickMe." : "I have resolved/cancelled the existing booking in PickMe and informed the requester."}</label>}
       {action === "COMPLETE" && <><label className="check-label"><input type="checkbox" checked={route} onChange={(event) => setRoute(event.target.checked)} required />I verified the pickup location, route and destination.</label><label className="check-label"><input type="checkbox" checked={completion} onChange={(event) => setCompletion(event.target.checked)} required />I checked the trip completion message.</label></>}
-      <div className="department-actions"><button className="primary">{busy ? "Saving…" : action === "COMPLETE_BOOKING" ? "Complete" : "Confirm action"}</button><button className="secondary" type="button" onClick={onClose}>Cancel action</button></div>
+      <div className="department-actions"><button className="primary">{busy ? "Saving…" : adminMoveToActive ? "Move to Active bookings" : action === "COMPLETE_BOOKING" ? "Complete" : "Confirm action"}</button><button className="secondary" type="button" onClick={onClose}>Cancel action</button></div>
     </fieldset>
   </form>;
 }
@@ -295,7 +300,7 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
   useEffect(() => {
     if (onStats && !loading && !error) onStats({ total: records.length, pending: records.filter((record) => record.status === "PENDING_APPROVAL").length, active: records.filter((record) => ["APPROVED", "BOOKED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"].includes(record.status)).length, completed: records.filter((record) => record.status === "COMPLETED").length });
   }, [records, loading, error, onStats]);
-  function saved(record) { if (section === "Booking Management" && record.status === "COMPLETED") setBookingTab("history"); setRecords((items) => [record, ...items.filter((item) => item.id !== record.id)]); setNotice(`Request ${label(record.status)}.`); window.dispatchEvent(new Event("transport-request-changed")); onChanged(); }
+  function saved(record) { if (section === "Booking Management" && record.status === "COMPLETED") setBookingTab("history"); else if (admin && section === "Booking Management" && record.status === "APPROVED" && record.bookingStartedAt) setBookingTab("active"); setRecords((items) => [record, ...items.filter((item) => item.id !== record.id)]); setNotice(`Request ${label(record.status)}.`); window.dispatchEvent(new Event("transport-request-changed")); onChanged(); }
   const permissions = user?.permissions || { monitor: true };
   const requestBlockedReason = !permissions.request ? "Sign in with your staff account to create a request."
     : !user.sopAcknowledgedAt ? "Read guidelines and acknowledge the SOP to create a request." : "";
@@ -339,7 +344,7 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
     </>}
     {section === "Approval Management" && <div className="transport-toolbar"><div className="management-sections" role="tablist" aria-label="Approval sections"><button type="button" role="tab" aria-selected={approvalTab === "pending"} aria-pressed={approvalTab === "pending"} onClick={() => setApprovalTab("pending")}>Pending {approvalPendingCount > 0 ? `(${approvalPendingCount})` : ""}</button><button type="button" role="tab" aria-selected={approvalTab === "approved"} aria-pressed={approvalTab === "approved"} onClick={() => setApprovalTab("approved")}>Approved {approvalApprovedCount > 0 ? `(${approvalApprovedCount})` : ""}</button><button type="button" role="tab" aria-selected={approvalTab === "rejected"} aria-pressed={approvalTab === "rejected"} onClick={() => setApprovalTab("rejected")}>Rejected {approvalRejectedCount > 0 ? `(${approvalRejectedCount})` : ""}</button></div></div>}
     {section !== "Approval Management" && !admin && !dashboardSection && !["Reports", "Request History"].includes(section) && permissions.request && <div className="transport-toolbar"><div className="staff-new-request"><button className="primary" disabled={!!requestBlockedReason} aria-describedby={requestBlockedReason ? "request-setup-help" : undefined} onClick={() => { setForm({}); setAction(null); }}>New request</button>{requestBlockedReason && <p id="request-setup-help">{requestBlockedReason}</p>}</div></div>}
-    {admin && <p className="info">Monitoring view. Employees submit their own requests at <Link to="/login">Staff sign in</Link>. Approvers and the Administrative Assistant perform actions from their own accounts.</p>}
+    {admin && <p className="info">{section === "Booking Management" ? "Monitoring view. For overdue approved requests, Super Admin can move them to Active bookings for tracking. This does not create a PickMe booking; booking staff must still record it." : <>Monitoring view. Employees submit their own requests at <Link to="/login">Staff sign in</Link>. Approvers and booking staff perform workflow actions from their own accounts.</>}</p>}
     {error && <div className="error" role="alert">{error}</div>}<p className="department-status" role="status">{notice}</p>
     <dialog ref={requestDialog} className="request-dialog" aria-label={form?.id ? "Edit transport request" : "New transport request"} onCancel={(event) => { event.preventDefault(); setForm(null); }} onFocusCapture={(event) => { if (window.matchMedia("(max-width: 700px)").matches) window.setTimeout(() => event.target.scrollIntoView({ block: "center", behavior: "smooth" }), 250); }}>
       {form && <RequestForm key={form.id || "new"} record={form.id ? form : null} user={user} approvers={approvers} departments={departments} onClose={() => setForm(null)} onSaved={saved} />}
@@ -355,6 +360,7 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
         if (record.status === "CANCELLATION_REQUESTED") choices.push("CONFIRM_CANCEL");
         if (record.status === "CHANGE_REQUESTED") choices.push("CONFIRM_CHANGE");
       }
+      if (admin && section === "Booking Management" && bookingTab === "waiting" && record.status === "APPROVED" && !record.bookingStartedAt && new Date(record.pickupAt).getTime() <= Date.now()) choices.push("MOVE_TO_ACTIVE");
       if (own) {
         if (record.status === "BOOKED") choices.push("COMPLETE", "REQUEST_CHANGE");
         if (["BOOKED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED"].includes(record.status)) choices.push("REPORT_ISSUE");
@@ -362,10 +368,10 @@ export function TransportPanel({ user, admin = false, refreshKey, section = "Tra
       }
       return <RequestDetailsCard key={record.id} id={`request-${record.id}`} highlighted={record.id === focusRequestId} record={record} actions={<>
         {own && ["PENDING_APPROVAL", "RETURNED", "REJECTED"].includes(record.status) && <button className="secondary" onClick={() => setForm(record)}>Edit request</button>}
-        {choices.map((choice) => <button className={choice === "COMPLETE_BOOKING" || choice === "START_BOOKING" || choice === "APPROVE" ? "ride-primary-action" : "secondary"} key={choice} disabled={openingPickMe} onClick={() => { if (choice === "START_BOOKING") { launchPickMe(record, true); return; } setAction({ id: record.id, value: choice }); setForm(null); }}>{choice === "START_BOOKING" ? "Book" : choice === "COMPLETE_BOOKING" ? "Complete booking" : label(choice)}</button>)}
+        {choices.map((choice) => <button className={choice === "COMPLETE_BOOKING" || choice === "START_BOOKING" || choice === "APPROVE" || choice === "MOVE_TO_ACTIVE" ? "ride-primary-action" : "secondary"} key={choice} disabled={openingPickMe} onClick={() => { if (choice === "START_BOOKING") { launchPickMe(record, true); return; } setAction({ id: record.id, value: choice }); setForm(null); }}>{choice === "START_BOOKING" ? "Book" : choice === "COMPLETE_BOOKING" ? "Complete booking" : choice === "MOVE_TO_ACTIVE" ? "Move to Active bookings" : label(choice)}</button>)}
         {!choices.length && !(own && ["PENDING_APPROVAL", "RETURNED", "REJECTED"].includes(record.status)) && <span className="ride-caption">No actions available</span>}
       </>}>
-        {!admin && permissions.book && record.status === "APPROVED" && record.bookingStartedAt && <><span className="ride-caption">Booking in progress</span>{record.service === "RIDE" && <button className="secondary" disabled={openingPickMe} onClick={() => launchPickMe(record)}>Open PickMe</button>}</>}{action?.id === record.id && <ActionForm key={record.id + action.value} record={record} action={action.value} base={base} onClose={() => setAction(null)} onSaved={saved} />}
+        {!admin && permissions.book && record.status === "APPROVED" && record.bookingStartedAt && <><span className="ride-caption">Booking in progress</span>{record.service === "RIDE" && <button className="secondary" disabled={openingPickMe} onClick={() => launchPickMe(record)}>Open PickMe</button></>}{action?.id === record.id && <ActionForm key={record.id + action.value} record={record} action={action.value} base={base} admin={admin} onClose={() => setAction(null)} onSaved={saved} />}
       </RequestDetailsCard>;
     })}</div>)}
   </section>;

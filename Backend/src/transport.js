@@ -42,6 +42,7 @@ const actionInput = z.object({
   bookingAmount: z.number().positive().max(999999999.99).refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 0.0001, "Enter an amount with at most two decimal places").optional(),
   routeVerified: z.boolean().optional(), completionMessageChecked: z.boolean().optional(),
 }).strict();
+const moveToActiveInput = z.object({ version: z.number().int().min(0), reason: z.string().trim().min(2).max(1000), confirmation: z.literal(true) }).strict();
 const active = (user) => user && user.isActive && user.status === "ACTIVE";
 const staffProfile = (user, department) => ({ id: user.id, fullName: user.fullName, username: user.username, contact: user.contact || "", designation: user.designation || "", role: user.role, sidebarAccess: sidebarAccess(user), departmentId: department?.id || "", department: department?.name || "", permissions: transportPermissions(user), sopAcknowledgedAt: user.sopAcknowledgedAt });
 const publicRequest = (record) => ({ ...record.toObject(), id: record.id });
@@ -328,7 +329,33 @@ export function registerTransport(app, { config, requireSuperAdmin }) {
     });
     res.json({ request: publicRequest(updated) });
   });
+  const superAdminTransportActions = express.Router();
+  superAdminTransportActions.post("/requests/:id/move-to-active", async (req, res) => {
+    if (req.user.role !== "SUPER_ADMIN") fail(403, "Only a Super Administrator can move an overdue request to Active bookings.");
+    const data = moveToActiveInput.parse(req.body);
+    const requestId = id.parse(req.params.id);
+    const movedAt = new Date();
+    const record = await TransportRequest.findOne({
+      _id: requestId, version: data.version, status: "APPROVED", bookingStartedAt: null, pickupAt: { $lte: movedAt },
+    });
+    if (!record) {
+      const current = await TransportRequest.findById(requestId).select("status version bookingStartedAt pickupAt");
+      if (!current) fail(404, "Request not found.");
+      if (current.status !== "APPROVED" || current.bookingStartedAt || current.version !== data.version) fail(409, "This request changed or is no longer awaiting booking. Refresh the list and try again.");
+      if (current.pickupAt > movedAt) fail(400, "This option is available after the pickup time has passed.");
+      fail(409, "This request changed or is no longer awaiting booking. Refresh the list and try again.");
+    }
+    const updated = await TransportRequest.findOneAndUpdate(
+      { _id: requestId, version: data.version, status: "APPROVED", bookingStartedAt: null, pickupAt: { $lte: movedAt } },
+      { $set: { bookingStartedAt: movedAt }, $inc: { version: 1 }, $push: { history: event(req.user, "MOVE_TO_ACTIVE", data.reason) } },
+      { returnDocument: "after" },
+    );
+    if (!updated) fail(409, "This request changed. Refresh the list and try again.");
+    res.set("Cache-Control", "no-store").json({ request: publicRequest(updated) });
+  });
+
   app.use("/api/transport", requireStaff, router);
+  app.use("/api/super-admin/transport", requireSuperAdmin, superAdminTransportActions);
   app.use("/api/super-admin/transport", requireSuperAdmin, (req, _res, next) => {
     if (!["GET", "HEAD"].includes(req.method)) fail(403, "Super Administrator monitoring is read-only. Use the responsible staff account for actions.");
     next();
