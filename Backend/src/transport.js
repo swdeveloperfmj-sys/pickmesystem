@@ -26,7 +26,7 @@ const requestInput = z.object({
   service: z.enum(["RIDE", "FLASH"]),
   requesterDesignation: z.string().trim().max(100).default(""), requesterContact: contact, departmentId: id,
   passengerCount: z.number().int().min(0).max(10),
-  pickupAt: z.iso.datetime({ offset: true }), pickup: text, stopover: z.string().trim().max(500).default(""), destination: text,
+  pickupAt: z.iso.datetime({ offset: true }), pickup: text, stopover: z.string().trim().max(500).default(""), stopovers: z.array(text).max(10).default([]), destination: text,
   vehicle: z.enum(sopConfig.vehicles), deliveryRoute: z.enum(["BETWEEN_FACTORIES", "CUSTOMER_DELIVERY", "OTHER"]).default("OTHER"),
   purpose: text, justification: z.string().trim().max(500).default(""),
   passengers: z.array(z.object({ name: text, designation: z.string().trim().max(100).default("") }).strict()).max(10).default([]),
@@ -51,10 +51,11 @@ const notice = (pickup) => { if (new Date(pickup).getTime() - Date.now() < 30 * 
 function whatsapp(record) {
   const person = record.requesterDetails;
   const time = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", dateStyle: "medium", timeStyle: "short" }).format(record.pickupAt);
+  const stops = Array.isArray(record.stopovers) && record.stopovers.length ? record.stopovers : record.stopover ? [record.stopover] : [];
   const rows = ["FMJ Corporate Transport", `Service: PickMe ${record.service === "RIDE" ? "Ride" : "Flash"}`,
     `Requester: ${person.fullName} | ${person.designation} | ${person.contact}`, `Department: ${person.department}`, `Location: ${person.workLocation}`,
     `Approver: ${record.approverDetails.fullName} | ${record.approverDetails.designation}`, `Pickup: ${time} (Sri Lanka)`,
-    `Pickup location: ${record.pickup}`, `Stopover: ${record.stopover || "None"}`, `Destination: ${record.destination}`, `Vehicle: ${record.vehicle.replaceAll("_", " ")}`,
+    `Pickup location: ${record.pickup}`, ...(record.service === "FLASH" ? (stops.length ? stops.map((stop, index) => `Stop ${index + 1}: ${stop}`) : ["Stops: None"]) : [`Stopover: ${stops[0] || "None"}`]), `Destination: ${record.destination}`, `Vehicle: ${record.vehicle.replaceAll("_", " ")}`,
     `Official purpose / justification: ${record.purpose || record.justification}`];
   if (record.service === "RIDE") rows.push(`Passengers (${record.passengerCount ?? record.passengers.length}): ${record.passengers.map((person) => `${person.name} (${person.designation})`).join(", ")}`);
   else rows.push(`Receiver: ${record.receiverName} | ${record.receiverContact}`, `Items/samples: ${record.itemDetails}`);

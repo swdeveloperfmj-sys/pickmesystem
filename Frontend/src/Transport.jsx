@@ -12,7 +12,7 @@ const label = (value) => value?.replaceAll("_", " ").toLowerCase().replace(/^./,
 const localDate = (value) => { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const displayDate = (value) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 const digitsOnly = (value) => String(value || "").replace(/\D/g, "").slice(0, 15);
-const blank = { service: "RIDE", pickupAt: "", pickup: "", stopover: "", destination: "", vehicle: "THREE_WHEELER", deliveryRoute: "OTHER", purpose: "", passengerCount: 1, receiverName: "", receiverContact: "", itemDetails: "", groupCarEligible: false };
+const blank = { service: "RIDE", pickupAt: "", pickup: "", stopover: "", stopovers: [""], destination: "", vehicle: "THREE_WHEELER", deliveryRoute: "OTHER", purpose: "", passengerCount: 1, receiverName: "", receiverContact: "", itemDetails: "", groupCarEligible: false };
 const reviewsRequest = (record, user) => [record.approver, ...(record.approvers || [])].filter(Boolean).map(String).includes(String(user?.id));
 const bookingSections = [
   { key: "pending", title: "Pending approval", statuses: ["PENDING_APPROVAL"] },
@@ -151,20 +151,39 @@ export function StaffWorkspace({ ThemeToggle, Brand }) {
 }
 
 function RequestForm({ user, approvers, departments, record, onClose, onSaved }) {
+  const pickupAtInput = useRef(null);
   const [form, setForm] = useState(() => {
     const initial = { ...blank, requesterContact: record?.requesterDetails.contact || user.contact || "", departmentId: user.departmentId || "",
       ...(record ? { ...record, pickupAt: localDate(record.pickupAt) } : {}) };
+    const savedStops = record?.service === "FLASH"
+      ? Array.isArray(record.stopovers) && record.stopovers.length ? record.stopovers : record.stopover ? [record.stopover] : [""]
+      : [""];
+    initial.stopovers = savedStops;
     return { ...initial, requesterContact: digitsOnly(initial.requesterContact), receiverContact: digitsOnly(initial.receiverContact) };
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const autoApprove = Boolean(user.permissions?.approve);
   function change(event) { const { name, value, type, checked } = event.target; setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : ["requesterContact", "receiverContact"].includes(name) ? digitsOnly(value) : value })); }
+  function changeStop(index, value) { setForm((current) => ({ ...current, stopovers: current.stopovers.map((stop, stopIndex) => stopIndex === index ? value : stop) })); }
+  function addStop() { setForm((current) => current.stopovers.length >= 10 ? current : ({ ...current, stopovers: [...current.stopovers, ""] })); }
+  function removeStop(index) { setForm((current) => ({ ...current, stopovers: current.stopovers.filter((_, stopIndex) => stopIndex !== index) })); }
+  function openPickupPicker(event) {
+    if (event.target === pickupAtInput.current) return;
+    const input = pickupAtInput.current;
+    input?.focus();
+    try {
+      if (typeof input?.showPicker === "function") {
+        input.showPicker();
+        event.preventDefault();
+      }
+    } catch { /* Keep the native input usable if picker opening is unavailable. */ }
+  }
   async function submit(event) {
     event.preventDefault();
     setBusy(true); setError("");
     try {
-      const body = { requesterContact: form.requesterContact, departmentId: user.departmentId, passengerCount: form.service === "RIDE" ? Number(form.passengerCount) : 0, service: form.service, pickupAt: new Date(form.pickupAt).toISOString(), pickup: form.pickup, stopover: form.stopover, destination: form.destination, vehicle: form.vehicle, deliveryRoute: form.deliveryRoute, purpose: form.purpose, justification: form.purpose,
+      const body = { requesterContact: form.requesterContact, departmentId: user.departmentId, passengerCount: form.service === "RIDE" ? Number(form.passengerCount) : 0, service: form.service, pickupAt: new Date(form.pickupAt).toISOString(), pickup: form.pickup, stopover: form.service === "RIDE" ? form.stopover : "", stopovers: form.service === "FLASH" ? form.stopovers.map((stop) => stop.trim()).filter(Boolean) : [], destination: form.destination, vehicle: form.vehicle, deliveryRoute: form.deliveryRoute, purpose: form.purpose, justification: form.purpose,
         passengers: form.service === "RIDE" ? [{ name: user.fullName, designation: user.designation || "" }] : [], receiverName: form.service === "FLASH" ? form.receiverName : "", receiverContact: form.service === "FLASH" ? form.receiverContact : "", itemDetails: form.service === "FLASH" ? form.itemDetails : "", groupCarEligible: form.groupCarEligible };
       if (record) body.version = record.version;
       const data = await api(`/transport/requests${record ? `/${record.id}` : ""}`, body, record ? "PUT" : "POST");
@@ -187,9 +206,9 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
         <p className="muted">Inter-factory/customer deliveries: motorbike. Otherwise executives/below: three-wheeler; managers: car or three-wheeler. Three or more passengers may use a car with approval.</p>
         {form.service === "RIDE" && <><label>Number of passengers<input type="number" name="passengerCount" aria-label="Number of passengers" value={form.passengerCount ?? 1} onChange={(event) => setForm((current) => ({ ...current, passengerCount: event.target.value === "" ? "" : Number(event.target.value) }))} required min="1" max="10" step="1" aria-describedby="passenger-count-help" /><small id="passenger-count-help">Enter the total number of passengers, including you.</small></label>{form.vehicle === "CAR" && !["MANAGER", "ADMIN"].includes(user.role) && <label className="check-label"><input type="checkbox" name="groupCarEligible" checked={form.groupCarEligible} onChange={change} required />All {form.passengerCount} passengers are employees in the Executive category or below; at least three are travelling together. This car request requires approval.</label>}</>}
         {form.service === "FLASH" && <><div className="select-field"><label htmlFor="delivery-route">Delivery route</label><select id="delivery-route" name="deliveryRoute" value={form.deliveryRoute} onChange={change}><option value="OTHER">Other official delivery</option><option value="BETWEEN_FACTORIES">Between factories</option><option value="CUSTOMER_DELIVERY">Customer delivery</option></select></div><div className="field-row"><label>Receiver name<input name="receiverName" value={form.receiverName} onChange={change} required minLength={2} maxLength={100} /></label><label>Receiver contact<input type="tel" inputMode="numeric" pattern="[0-9]{7,15}" name="receiverContact" value={form.receiverContact} onChange={change} required maxLength={15} /></label></div><label>Item or sample details<textarea name="itemDetails" value={form.itemDetails} onChange={change} required minLength={2} maxLength={500} /></label></>}
-        <label>Pickup date and time<input type="datetime-local" name="pickupAt" value={form.pickupAt} min={localDate(Date.now() + 30 * 60000)} onChange={change} required /></label>
+        <label onClick={openPickupPicker}>Pickup date and time<input ref={pickupAtInput} type="datetime-local" name="pickupAt" value={form.pickupAt} min={localDate(Date.now() + 30 * 60000)} onChange={change} required /></label>
         <div className="field-row"><label>Pickup location<input name="pickup" value={form.pickup} onChange={change} required minLength={2} maxLength={500} /></label><label>Destination<input name="destination" value={form.destination} onChange={change} required minLength={2} maxLength={500} /></label></div>
-        <label>Stopover (optional)<input name="stopover" value={form.stopover} onChange={change} maxLength={500} /></label>
+        {form.service === "FLASH" ? <div className="flash-stops" aria-label="Flash delivery stops">{form.stopovers.map((stop, index) => <div className="field-row flash-stop-row" key={index}><label htmlFor={`flash-stop-${index}`}>Stop {index + 1}<input id={`flash-stop-${index}`} value={stop} onChange={(event) => changeStop(index, event.target.value)} maxLength={500} /></label>{form.stopovers.length > 1 && <button className="secondary flash-stop-remove" type="button" onClick={() => removeStop(index)} aria-label={`Remove stop ${index + 1}`}>Remove</button>}</div>)}<div className="flash-stop-actions"><button className="secondary" type="button" onClick={addStop} disabled={form.stopovers.length >= 10}>+ Add stop</button><small>Optional. Add up to 10 stops for this Flash delivery.</small></div></div> : <label>Stopover (optional)<input name="stopover" value={form.stopover} onChange={change} maxLength={500} /></label>}
         <label>Official purpose / justification<textarea name="purpose" value={form.purpose} onChange={change} required minLength={2} maxLength={500} placeholder="Explain the official reason for this transport request" /></label>
         <div className="department-actions"><button className="primary" disabled={!autoApprove && approvers.length === 0}>{busy ? "Submitting…" : autoApprove ? "Submit request" : "Submit for approval"}</button><button className="secondary" type="button" onClick={onClose}>Cancel</button></div>
       </fieldset>

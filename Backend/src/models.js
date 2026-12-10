@@ -60,6 +60,7 @@ export const TransportRequest = mongoose.model("TransportRequest", new Schema({
   pickupAt: { type: Date, required: true },
   pickup: String,
   stopover: String,
+  stopovers: { type: [String], default: [] },
   destination: String,
   vehicle: String,
   deliveryRoute: String,
