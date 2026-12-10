@@ -169,13 +169,12 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
   function addStop() { setForm((current) => current.stopovers.length >= 10 ? current : ({ ...current, stopovers: [...current.stopovers, ""] })); }
   function removeStop(index) { setForm((current) => ({ ...current, stopovers: current.stopovers.filter((_, stopIndex) => stopIndex !== index) })); }
   function openPickupPicker(event) {
-    if (event.target === pickupAtInput.current) return;
     const input = pickupAtInput.current;
     input?.focus();
     try {
       if (typeof input?.showPicker === "function") {
         input.showPicker();
-        event.preventDefault();
+        if (event.target !== input) event.preventDefault();
       }
     } catch { /* Keep the native input usable if picker opening is unavailable. */ }
   }
