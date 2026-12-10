@@ -1470,6 +1470,14 @@ select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
 .request-create .transport-fields > .field-row { gap: 14px; }
 .request-create .transport-fields > label, .request-create .transport-fields > .field-row, .request-create .transport-fields > .select-field { max-width: 100%; }
 .request-create .transport-fields > .muted { margin: -8px 0 0; font-size: 12px; line-height: 1.7; }
+.request-create .flash-stops { display: flex; flex-direction: column; gap: 10px; }
+.request-create .flash-stop-row { align-items: flex-end; gap: 10px; }
+.request-create .flash-stop-row > label { flex: 1 1 auto; min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: color-mix(in srgb, var(--surface) 92%, var(--gold-soft)); }
+.request-create .flash-stop-row > label:focus-within { border-color: var(--gold); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 14%, transparent); }
+.request-create .flash-stop-row input { margin-top: 8px; }
+.request-create .flash-stop-remove { flex: 0 0 auto; min-height: 42px; }
+.request-create .flash-stop-actions { display: flex; align-items: center; gap: 12px; }
+.request-create .flash-stop-actions small { color: var(--muted); }
 .request-create .department-actions { justify-content: flex-end; gap: 12px; margin-top: 4px; padding-top: 20px; border-top: 1px solid var(--border); }
 .request-create .department-actions button { min-width: 150px; }
 @media (max-width: 700px) { .request-dialog { position: fixed; top: calc(var(--request-vtop, 0px) + 8px); left: 50%; width: calc(100vw - 20px); max-height: calc(var(--request-vh, 100dvh) - 16px); margin: 0; transform: translateX(-50%); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; border-radius: 13px; } .request-create-heading { padding: 22px 20px; } .request-create > form { padding: 22px 20px; } .request-create-mark { flex-basis: 42px; width: 42px; height: 42px; } .request-create-header-actions { gap: 8px; } .request-dialog-close { flex-basis: 34px; width: 34px; height: 34px; } .request-create .department-actions { flex-direction: column-reverse; } .request-create .department-actions button { width: 100%; } }

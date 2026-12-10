@@ -17,6 +17,7 @@ function Column({ title, icon, children }) {
   return <section className="ride-column"><h3><Icon type={icon} />{title}</h3>{children}</section>;
 }
 export default function RequestDetailsCard({ record, actions, children, id, highlighted = false }) {
+  const stops = Array.isArray(record.stopovers) && record.stopovers.length ? record.stopovers : record.stopover ? [record.stopover] : [];
   const decision = ["REJECTED", "RETURNED"].includes(record.status) ? [...(record.history || [])].reverse().find((item) => item.action === (record.status === "REJECTED" ? "REJECT" : "RETURN")) : null;
   const approvedState = ["APPROVED", "BOOKED", "COMPLETED", "CHANGE_REQUESTED", "CANCELLATION_REQUESTED", "CANCELLED"].includes(record.status);
   const approvalEvent = approvedState ? [...(record.history || [])].reverse().find((item) => ["APPROVE", "AUTO_APPROVED"].includes(item.action)) : null;
@@ -28,7 +29,7 @@ export default function RequestDetailsCard({ record, actions, children, id, high
     <div className="ride-card-grid">
       <Column title="Journey" icon="trip">
         <p className="ride-service">{label(record.service)} - {label(record.vehicle)}</p>
-        <div className="ride-route"><div className="ride-stop pickup"><span>Pickup</span><strong>{record.pickup}</strong></div>{record.stopover && <div className="ride-stop stopover"><span>Stopover</span><strong>{record.stopover}</strong></div>}<div className="ride-stop destination"><span>Destination</span><strong>{record.destination}</strong></div></div>
+        <div className="ride-route"><div className="ride-stop pickup"><span>Pickup</span><strong>{record.pickup}</strong></div>{stops.map((stop, index) => <div className="ride-stop stopover" key={index}><span>{record.service === "FLASH" ? `Stop ${index + 1}` : "Stopover"}</span><strong>{stop}</strong></div>)}<div className="ride-stop destination"><span>Destination</span><strong>{record.destination}</strong></div></div>
       </Column>
       <Column title="Requester" icon="user">
         <div className="ride-person"><span className="ride-avatar"><Icon type="user" /></span><div><strong>{record.requesterDetails.fullName}</strong><p>{record.requesterDetails.designation}</p><p>{record.requesterDetails.contact}</p></div></div>
