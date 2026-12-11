@@ -12,7 +12,7 @@ const label = (value) => value?.replaceAll("_", " ").toLowerCase().replace(/^./,
 const localDate = (value) => { const date = new Date(value); return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 const displayDate = (value) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Colombo", dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
 const digitsOnly = (value) => String(value || "").replace(/\D/g, "").slice(0, 15);
-const blank = { service: "RIDE", pickupAt: "", pickup: "", stopover: "", stopovers: [""], destination: "", vehicle: "THREE_WHEELER", deliveryRoute: "OTHER", purpose: "", passengerCount: 1, receiverName: "", receiverContact: "", itemDetails: "", groupCarEligible: false };
+const blank = { service: "RIDE", pickupAt: "", pickup: "", stopover: "", stopovers: [""], destination: "", vehicle: "THREE_WHEELER", deliveryRoute: "OTHER", purpose: "", passengerCount: 1, receiverName: "", receiverContact: "", itemDetails: "" };
 const reviewsRequest = (record, user) => [record.approver, ...(record.approvers || [])].filter(Boolean).map(String).includes(String(user?.id));
 const bookingSections = [
   { key: "pending", title: "Pending approval", statuses: ["PENDING_APPROVAL"] },
@@ -164,6 +164,7 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const autoApprove = Boolean(user.permissions?.approve);
+  const pickupTimingError = error.startsWith("The request and approval must be shared at least 30 minutes before pickup.");
   function change(event) { const { name, value, type, checked } = event.target; setForm((current) => ({ ...current, [name]: type === "checkbox" ? checked : ["requesterContact", "receiverContact"].includes(name) ? digitsOnly(value) : value })); }
   function changeStop(index, value) { setForm((current) => ({ ...current, stopovers: current.stopovers.map((stop, stopIndex) => stopIndex === index ? value : stop) })); }
   function addStop() { setForm((current) => current.stopovers.length >= 10 ? current : ({ ...current, stopovers: [...current.stopovers, ""] })); }
@@ -183,7 +184,7 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
     setBusy(true); setError("");
     try {
       const body = { requesterContact: form.requesterContact, departmentId: user.departmentId, passengerCount: form.service === "RIDE" ? Number(form.passengerCount) : 0, service: form.service, pickupAt: new Date(form.pickupAt).toISOString(), pickup: form.pickup, stopover: form.service === "RIDE" ? form.stopover : "", stopovers: form.service === "FLASH" ? form.stopovers.map((stop) => stop.trim()).filter(Boolean) : [], destination: form.destination, vehicle: form.vehicle, deliveryRoute: form.deliveryRoute, purpose: form.purpose, justification: form.purpose,
-        passengers: form.service === "RIDE" ? [{ name: user.fullName, designation: user.designation || "" }] : [], receiverName: form.service === "FLASH" ? form.receiverName : "", receiverContact: form.service === "FLASH" ? form.receiverContact : "", itemDetails: form.service === "FLASH" ? form.itemDetails : "", groupCarEligible: form.groupCarEligible };
+        passengers: form.service === "RIDE" ? [{ name: user.fullName, designation: user.designation || "" }] : [], receiverName: form.service === "FLASH" ? form.receiverName : "", receiverContact: form.service === "FLASH" ? form.receiverContact : "", itemDetails: form.service === "FLASH" ? form.itemDetails : "" };
       if (record) body.version = record.version;
       const data = await api(`/transport/requests${record ? `/${record.id}` : ""}`, body, record ? "PUT" : "POST");
       onSaved(data.request); onClose();
@@ -191,7 +192,7 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
   }
   return <section className="transport-form request-create page-enter">
     <header className="request-create-heading"><div><span className="eyebrow accent">TRANSPORT BOOKING</span><h2>{record ? "Correct and resubmit request" : "New transport request"}</h2><p className="muted">Complete the journey details below. Required fields are marked.</p></div><div className="request-create-header-actions"><span className="request-create-mark"><WorkspaceIcon type="trip" size={24} /></span><button type="button" className="request-dialog-close" aria-label="Close request form" onClick={onClose} disabled={busy}>×</button></div></header>
-    {error && <div className="error" role="alert">{error}</div>}
+    {error && <div className={`error${pickupTimingError ? " request-time-error" : ""}`} role="alert">{error}</div>}
     <form onSubmit={submit}>
       <fieldset disabled={busy} className="transport-fields">
         <h3><span>01</span>Requester details</h3>
@@ -203,7 +204,7 @@ function RequestForm({ user, approvers, departments, record, onClose, onSaved })
         {autoApprove ? <p className="info">Because your account has approval access, this request will be automatically approved and sent to Booking Management.</p> : approvers.length > 0 ? <p className="info">Assigned approvers: {approvers.map((person) => person.fullName).join(", ")}. Any of them can accept this request.</p> : <p className="error">No approver is assigned to your account. Ask your administrator to assign an approver before requesting transport.</p>}
         <div className="select-field"><label htmlFor="trip-vehicle">Vehicle</label><select id="trip-vehicle" name="vehicle" value={form.vehicle} onChange={change}><option value="MOTORBIKE">Motorbike</option><option value="THREE_WHEELER">Three-wheeler</option><option value="CAR">Car</option></select></div>
         <p className="muted">Inter-factory/customer deliveries: motorbike. Otherwise executives/below: three-wheeler; managers: car or three-wheeler. Three or more passengers may use a car with approval.</p>
-        {form.service === "RIDE" && <><label>Number of passengers<input type="number" name="passengerCount" aria-label="Number of passengers" value={form.passengerCount ?? 1} onChange={(event) => setForm((current) => ({ ...current, passengerCount: event.target.value === "" ? "" : Number(event.target.value) }))} required min="1" max="10" step="1" aria-describedby="passenger-count-help" /><small id="passenger-count-help">Enter the total number of passengers, including you.</small></label>{form.vehicle === "CAR" && !["MANAGER", "ADMIN"].includes(user.role) && <label className="check-label"><input type="checkbox" name="groupCarEligible" checked={form.groupCarEligible} onChange={change} required />All {form.passengerCount} passengers are employees in the Executive category or below; at least three are travelling together. This car request requires approval.</label>}</>}
+        {form.service === "RIDE" && <label>Number of passengers<input type="number" name="passengerCount" aria-label="Number of passengers" value={form.passengerCount ?? 1} onChange={(event) => setForm((current) => ({ ...current, passengerCount: event.target.value === "" ? "" : Number(event.target.value) }))} required min="1" max="10" step="1" aria-describedby="passenger-count-help" /><small id="passenger-count-help">Enter the total number of passengers, including you.</small></label>}
         {form.service === "FLASH" && <><div className="select-field"><label htmlFor="delivery-route">Delivery route</label><select id="delivery-route" name="deliveryRoute" value={form.deliveryRoute} onChange={change}><option value="OTHER">Other official delivery</option><option value="BETWEEN_FACTORIES">Between factories</option><option value="CUSTOMER_DELIVERY">Customer delivery</option></select></div><div className="field-row"><label>Receiver name<input name="receiverName" value={form.receiverName} onChange={change} required minLength={2} maxLength={100} /></label><label>Receiver contact<input type="tel" inputMode="numeric" pattern="[0-9]{7,15}" name="receiverContact" value={form.receiverContact} onChange={change} required maxLength={15} /></label></div><label>Item or sample details<textarea name="itemDetails" value={form.itemDetails} onChange={change} required minLength={2} maxLength={500} /></label></>}
         <label onClick={openPickupPicker}>Pickup date and time<input ref={pickupAtInput} type="datetime-local" name="pickupAt" value={form.pickupAt} min={localDate(Date.now() + 30 * 60000)} onChange={change} required /></label>
         <div className="field-row"><label>Pickup location<input name="pickup" value={form.pickup} onChange={change} required minLength={2} maxLength={500} /></label><label>Destination<input name="destination" value={form.destination} onChange={change} required minLength={2} maxLength={500} /></label></div>

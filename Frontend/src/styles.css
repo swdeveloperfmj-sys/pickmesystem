@@ -538,6 +538,17 @@ input:focus {
   line-height: 1.6;
   margin: 15px 0;
 }
+.request-time-error {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + 14px);
+  left: 50%;
+  z-index: 1000;
+  width: min(680px, calc(100vw - 28px));
+  margin: 0;
+  transform: translateX(-50%);
+  box-shadow: 0 12px 32px #00000035;
+  text-align: center;
+}
 .text-button {
   display: block;
   background: none;
